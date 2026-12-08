@@ -4,12 +4,6 @@ Sebuah perusahaan mengalami penurunan performa aplikasi transaksi: aplikasi lamb
 Repo ini membangun ekosistem untuk **memicu, memantau, menguji, dan menindaklanjuti** degradasi performa PostgreSQL,
 dengan studi kasus **SIAKAD** (Sistem Informasi Akademik).
 
-| Pilar | Isi | Folder | Status |
-|---|---|---|---|
-| 1 · Simulasi | PostgreSQL 16 + aplikasi SIAKAD + 7 skenario pemicu + mode perbaikan + panel | `db/`, `app/` | ✅ selesai |
-| 2 · Monitoring & Alert | Prometheus, postgres_exporter, Grafana, alert ke Telegram/Discord | `monitoring/` | tim B |
-| 3 · Testing | Test plan JMeter (baseline & per skenario) | `loadtest/` | tim C |
-| 4 · Agen | Agen follow-up otomatis + resume report | `agent/` | tim C |
 
 ```
 ┌──────────────┐  HTTP   ┌──────────────────────────┐  SQL   ┌────────────────────────────┐
