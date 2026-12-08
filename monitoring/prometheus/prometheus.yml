@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 10s      # cukup rapat untuk demo; alert "selama 1 menit" = ±6 sampel
+  scrape_timeout: 8s        # exporter bisa lambat saat DB sedang tertekan
+  evaluation_interval: 10s
+  external_labels:
+    project: siakad-dbperf
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels:
+          instance: siakad-db
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          instance: docker-host
+
+  - job_name: siakad-app
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:8000"]
+        labels:
+          instance: siakad-app
