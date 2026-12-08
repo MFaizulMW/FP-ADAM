@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIAKAD · Panel Skenario Performa DB</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --fg: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --on: #c2410c; --on-bg: #fff1e8; --fix: #047857; --fix-bg: #e7f7ef; --off: #6b7280; --off-bg: #f0f1f3;
+    --accent: #1d4ed8; --warn: #b45309; --bad: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #171b21; --fg: #e6e9ee; --muted: #98a2ae; --line: #272d35;
+      --on: #fb923c; --on-bg: #2a1a10; --fix: #34d399; --fix-bg: #0f2a20; --off: #9ca3af; --off-bg: #20252c;
+      --accent: #7aa2ff; --warn: #fbbf24; --bad: #f87171;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 5; }
+  h1 { font-size: 17px; margin: 0; }
+  h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 10px; }
+  main { max-width: 1320px; margin: 0 auto; padding: 4px 24px 48px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input, button { font: inherit; color: inherit; }
+  input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  button { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: progress; }
+  button.on { background: var(--on); border-color: var(--on); color: #fff; }
+  button.fix { background: var(--fix); border-color: var(--fix); color: #fff; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { color: var(--muted); font-size: 12px; }
+  .tile .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--muted); font-size: 12px; min-height: 16px; }
+  .tile.warn .v { color: var(--warn); } .tile.bad .v { color: var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .card.is-on { border-color: var(--on); box-shadow: inset 3px 0 0 var(--on); }
+  .card.is-fix { border-color: var(--fix); box-shadow: inset 3px 0 0 var(--fix); }
+  .card-h { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+  .card-h b { font-size: 15px; }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+  .pill.OFF { background: var(--off-bg); color: var(--off); }
+  .pill.ON { background: var(--on-bg); color: var(--on); }
+  .pill.ON\+FIX { background: var(--fix-bg); color: var(--fix); }
+  dl { margin: 0; display: grid; grid-template-columns: 78px 1fr; gap: 3px 10px; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; }
+  .params { display: flex; flex-wrap: wrap; gap: 8px; }
+  .params label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
+  .params input { width: 112px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .note { font-size: 12px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; min-height: 16px; }
+  .meta { font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td code { font-size: 12px; }
+  .two { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }
+  #msg { font-size: 13px; }
+  #msg.err { color: var(--bad); }
+  .idx span { display: inline-block; margin: 0 6px 4px 0; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--fix-bg); color: var(--fix); }
+  .idx span.miss { background: var(--on-bg); color: var(--on); text-decoration: line-through; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIAKAD · Panel Skenario <small>Database Performance Degradation</small></h1>
+  <div class="toolbar">
+    <label class="meta">Admin token <input id="token" type="password" size="14" autocomplete="off"></label>
+    <button id="btn-stats" title="Reset pg_stat_statements">Reset statistik</button>
+    <button id="btn-war" title="Kosongkan kelas MKU901-A">Reset kelas war</button>
+    <button id="btn-reset" class="on">Matikan semua</button>
+    <a href="/docs" target="_blank">API docs</a>
+    <span id="msg"></span>
+  </div>
+</header>
+<main>
+  <h2>Kondisi database (refresh 2 detik)</h2>
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Skenario</h2>
+  <div class="grid" id="cards"></div>
+
+  <div class="two">
+    <div>
+      <h2>Query terlambat (pg_stat_statements, mean time)</h2>
+      <table><thead><tr><th>Query</th><th class="num">Calls</th><th class="num">Mean ms</th><th class="num">Temp blk</th></tr></thead>
+        <tbody id="queries"></tbody></table>
+    </div>
+    <div>
+      <h2>Index target skenario 1</h2>
+      <div class="idx" id="indexes"></div>
+      <h2>Riwayat</h2>
+      <table><thead><tr><th>Waktu</th><th>Skenario</th><th>Aksi</th></tr></thead><tbody id="events"></tbody></table>
+    </div>
+  </div>
+
+  <h2>Data uji JMeter (CSV)</h2>
+  <div class="actions" id="csv"></div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const tokenEl = $('#token');
+tokenEl.value = localStorage.getItem('siakadAdminToken') || 'siakad-admin';
+tokenEl.addEventListener('change', () => { localStorage.setItem('siakadAdminToken', tokenEl.value); refresh(true); });
+
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const fmtBytes = (b) => { b = Number(b || 0); const u = ['B','KB','MB','GB','TB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return b.toFixed(i ? 1 : 0) + ' ' + u[i]; };
+const fmtTime = (t) => new Date(t).toLocaleTimeString('id-ID');
+
+function flash(text, isErr) { const m = $('#msg'); m.textContent = text; m.className = isErr ? 'err' : ''; if (!isErr) setTimeout(() => { if (m.textContent === text) m.textContent = ''; }, 4000); }
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { 'X-Admin-Token': tokenEl.value, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+
+function tile(k, v, s, level) { return `<div class="tile ${level || ''}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`; }
+
+function renderStatus(st) {
+  if (st.error) { $('#tiles').innerHTML = tile('Database', 'ERROR', st.error, 'bad'); return; }
+  const pct = Math.round(st.connections * 100 / st.max_connections);
+  const by = Object.entries(st.connections_by_state || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+  const n = st.nilai_table || {};
+  const pool = st.app.pool || {};
+  $('#tiles').innerHTML = [
+    tile('Koneksi / max', `${st.connections} / ${st.max_connections}`, by, pct > 80 ? 'bad' : pct > 60 ? 'warn' : ''),
+    tile('Sesi menunggu lock', st.lock_waits, 'wait_event_type = Lock', st.lock_waits > 5 ? 'bad' : st.lock_waits > 0 ? 'warn' : ''),
+    tile('Transaksi terlama', `${st.longest_tx_s} s`, `idle in transaction: ${st.idle_in_tx}`, st.longest_tx_s > 60 ? 'bad' : st.longest_tx_s > 10 ? 'warn' : ''),
+    tile('Deadlock (kumulatif)', st.deadlocks, `rollback: ${st.xact_rollback}`, st.deadlocks > 0 ? 'warn' : ''),
+    tile('Temp file', fmtBytes(st.temp_bytes), `${st.temp_files} file`, st.temp_bytes > 0 ? 'warn' : ''),
+    tile('Cache hit', `${st.cache_hit_pct ?? '-'} %`, 'blks_hit / (hit + read)', st.cache_hit_pct < 95 ? 'warn' : ''),
+    tile('Dead tuple nilai', `${n.dead_pct ?? 0} %`, `${n.size || ''} · autovacuum ${n.autovacuum_enabled ? 'on' : 'OFF'}`, n.dead_pct > 20 ? 'bad' : n.dead_pct > 10 ? 'warn' : ''),
+    tile('Pool aplikasi', `${(pool.pool_size || 0) - (pool.pool_available || 0)} / ${st.app.pool_max}`, `antre: ${pool.requests_waiting || 0} · bocor: ${st.app.leaked_connections}`, (pool.requests_waiting || 0) > 0 ? 'warn' : ''),
+  ].join('');
+  $('#queries').innerHTML = (st.top_queries || []).map((q) => `<tr><td><code>${esc(q.query)}</code></td><td class="num">${q.calls}</td><td class="num">${q.mean_ms}</td><td class="num">${q.temp_blks_written}</td></tr>`).join('') || '<tr><td colspan="4">belum ada data</td></tr>';
+  $('#indexes').innerHTML = Object.entries(st.indexes || {}).map(([k, ok]) => `<span class="${ok ? '' : 'miss'}">${esc(k)}</span>`).join('');
+}
+
+let lastScenarioJSON = '';
+function renderScenarios(list) {
+  const json = JSON.stringify(list.map((s) => [s.name, s.mode, s.params, s.note, s.workers_running]));
+  if (json === lastScenarioJSON) return;
+  // jangan timpa input parameter yang sedang diketik
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.params')) return;
+  lastScenarioJSON = json;
+  $('#cards').innerHTML = list.map((s) => `
+    <section class="card ${s.mode === 'ON' ? 'is-on' : s.mode === 'ON+FIX' ? 'is-fix' : ''}" data-name="${s.name}">
+      <div class="card-h"><b>${s.no}. ${esc(s.title)}</b><span class="pill ${s.mode}">${s.mode}</span></div>
+      <dl>
+        <dt>Pemicu</dt><dd>${esc(s.pemicu)}</dd>
+        <dt>Gejala</dt><dd>${esc(s.gejala)}</dd>
+        <dt>Alert</dt><dd>${esc(s.alert)}</dd>
+        <dt>Perbaikan</dt><dd>${esc(s.perbaikan)}</dd>
+        <dt>Endpoint</dt><dd>${s.endpoints.map((e) => `<code>${esc(e)}</code>`).join(', ')}</dd>
+      </dl>
+      <div class="params">${Object.keys(s.defaults).map((k) => `<label title="${esc(s.param_help[k] || '')}">${esc(k)}<input name="${k}" value="${esc(s.params[k] ?? s.defaults[k])}"></label>`).join('')}</div>
+      <div class="actions">
+        <button class="on" data-act="on">${s.enabled ? 'Terapkan param' : 'ON'}</button>
+        <button data-act="off" ${s.enabled ? '' : 'disabled'}>OFF</button>
+        <button class="${s.fixed ? '' : 'fix'}" data-act="${s.fixed ? 'fix/off' : 'fix/on'}" ${s.enabled ? '' : 'disabled'}>${s.fixed ? 'Matikan FIX (before)' : 'FIX (after)'}</button>
+        <span class="meta">${s.workers_running ? s.workers_running + ' worker jalan' : ''}</span>
+      </div>
+      <div class="note">${esc(s.note || '')}</div>
+    </section>`).join('');
+}
+
+function renderEvents(ev) {
+  $('#events').innerHTML = ev.slice(0, 12).map((e) => `<tr><td>${fmtTime(e.ts)}</td><td>${esc(e.scenario)}</td><td>${esc(e.action)}</td></tr>`).join('');
+}
+
+$('#cards').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const card = btn.closest('.card');
+  const name = card.dataset.name;
+  const act = btn.dataset.act;
+  const body = {};
+  card.querySelectorAll('.params input').forEach((i) => { body[i.name] = i.value; });
+  btn.disabled = true;
+  flash(`${name}: ${act} ...`);
+  try {
+    await call('POST', `/admin/scenario/${name}/${act}`, act === 'on' ? body : undefined);
+    flash(`${name}: ${act} berhasil`);
+    lastScenarioJSON = '';
+  } catch (err) { flash(`${name}: ${err.message}`, true); }
+  finally { btn.disabled = false; refresh(true); }
+});
+
+async function simple(path, label) {
+  try { await call('POST', path); flash(label + ' berhasil'); lastScenarioJSON = ''; } catch (err) { flash(err.message, true); }
+  refresh(true);
+}
+$('#btn-reset').onclick = () => simple('/admin/reset', 'Semua skenario dimatikan');
+$('#btn-stats').onclick = () => simple('/admin/stats/reset', 'Statistik direset');
+$('#btn-war').onclick = () => simple('/admin/krs-war/reset', 'Kelas war dikosongkan');
+
+async function loadCsvLinks() {
+  try {
+    const kinds = await call('GET', '/admin/loadtest-data');
+    $('#csv').innerHTML = Object.entries(kinds).map(([k, d]) => `<a title="${esc(d)}" href="/admin/loadtest-data/${k}.csv?limit=500&token=${encodeURIComponent(tokenEl.value)}">${k}.csv</a>`).join(' · ');
+  } catch { /* token salah */ }
+}
+
+let busy = false;
+async function refresh(force) {
+  if (busy && !force) return;
+  busy = true;
+  try {
+    const [st, sc, ev] = await Promise.all([call('GET', '/admin/status'), call('GET', '/admin/scenarios'), call('GET', '/admin/events?limit=12')]);
+    renderStatus(st); renderScenarios(sc); renderEvents(ev);
+  } catch (err) { flash(err.message, true); }
+  finally { busy = false; }
+}
+refresh(true); loadCsvLinks();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

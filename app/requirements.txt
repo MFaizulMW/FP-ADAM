@@ -1,0 +1,4 @@
+fastapi>=0.115,<0.120
+uvicorn[standard]>=0.32,<0.40
+psycopg[binary,pool]>=3.2,<3.4
+prometheus-client>=0.21,<0.24

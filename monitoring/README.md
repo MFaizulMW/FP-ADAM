@@ -1,0 +1,46 @@
+# Monitoring & Alert (tim B)
+
+Folder untuk konfigurasi Prometheus, postgres_exporter, node_exporter, Grafana (dashboard JSON, alert rule, contact point).
+Tambahkan service-nya ke `docker-compose.yml` di root (network default compose sudah bisa menjangkau `db` dan `app`).
+
+## Yang sudah disediakan pilar Simulasi
+
+**Koneksi DB untuk exporter**
+
+```
+DATA_SOURCE_NAME=postgresql://monitor:monitor@db:5432/siakad?sslmode=disable
+```
+
+Role `monitor` punya `pg_monitor` (baca `pg_stat_activity`, `pg_stat_statements`, `pg_locks`, `pg_ls_logdir()`).
+
+**Metrik aplikasi** — scrape `app:8000/metrics`:
+
+| Metrik | Arti |
+|---|---|
+| `siakad_http_request_duration_seconds{method,route,status}` | histogram latensi per endpoint (p95, rate error/timeout) |
+| `siakad_http_requests_in_flight` | request yang sedang diproses |
+| `siakad_scenario_enabled{scenario}` / `siakad_scenario_fixed{scenario}` | skenario sedang ON / mode perbaikan |
+| `siakad_pool_size`, `siakad_pool_available`, `siakad_pool_requests_waiting`, `siakad_pool_max` | kondisi pool koneksi aplikasi |
+| `siakad_leaked_connections` | koneksi bocor (skenario 3) |
+| `siakad_deadlocks_seen_total` | error deadlock yang diterima aplikasi |
+| `siakad_scenario_worker_ops_total{scenario,result}` | aktivitas worker beban latar |
+
+**Anotasi Grafana** (datasource PostgreSQL ke db `siakad`):
+
+```sql
+SELECT ts AS time, scenario || ' ' || action AS text, scenario AS tags
+FROM chaos_event WHERE $__timeFilter(ts) ORDER BY ts
+```
+
+## Query acuan per alert (sesuai matriks skenario)
+
+| Alert | Query SQL acuan |
+|---|---|
+| Rata-rata query > 500 ms | `SELECT sum(total_exec_time)/nullif(sum(calls),0) FROM pg_stat_statements` (hitung delta per interval) |
+| Koneksi > 80% max | `SELECT count(*) * 100.0 / current_setting('max_connections')::int FROM pg_stat_activity WHERE backend_type='client backend'` |
+| Sesi menunggu lock > 5 | `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'` |
+| Transaksi > 60 s | `SELECT max(extract(epoch FROM now() - xact_start)) FROM pg_stat_activity WHERE xact_start IS NOT NULL` |
+| Deadlock > 0 / 5 menit | `SELECT deadlocks FROM pg_stat_database WHERE datname = 'siakad'` (pakai `increase()`) |
+| Temp file | `SELECT temp_bytes FROM pg_stat_database WHERE datname = 'siakad'` |
+| Dead tuple > 20% | `SELECT relname, n_dead_tup * 100.0 / nullif(n_live_tup + n_dead_tup, 0) FROM pg_stat_user_tables` |
+| Cache hit < 95% | `SELECT blks_hit * 100.0 / nullif(blks_hit + blks_read, 0) FROM pg_stat_database WHERE datname = 'siakad'` |
