@@ -62,3 +62,48 @@ pg_activity_xact:
     - max_state_age_seconds:
         usage: "GAUGE"
         description: "Lama sesi terlama berada di state saat ini (detik)"
+
+# Skenario 1 & 4: 10 query terberat (total waktu eksekusi) beserta teks SQL-nya.
+# Melengkapi --collector.stat_statements yang hanya punya queryid.
+pg_top_queries:
+  query: |
+    SELECT
+      s.queryid::text AS queryid,
+      r.rolname AS username,
+      left(regexp_replace(s.query, '\s+', ' ', 'g'), 120) AS query,
+      s.calls::float8 AS calls,
+      (s.total_exec_time / 1000)::float8 AS exec_seconds,
+      (s.mean_exec_time / 1000)::float8 AS mean_exec_seconds,
+      (s.max_exec_time / 1000)::float8 AS max_exec_seconds,
+      s.rows::float8 AS rows
+    FROM pg_stat_statements s
+    JOIN pg_roles r ON r.oid = s.userid
+    WHERE s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND r.rolname <> current_user
+    ORDER BY s.total_exec_time DESC
+    LIMIT 10
+  metrics:
+    - queryid:
+        usage: "LABEL"
+        description: "queryid pg_stat_statements"
+    - username:
+        usage: "LABEL"
+        description: "Role yang menjalankan query"
+    - query:
+        usage: "LABEL"
+        description: "Teks query (dinormalisasi, maks 120 karakter)"
+    - calls:
+        usage: "COUNTER"
+        description: "Jumlah eksekusi sejak statistik di-reset"
+    - exec_seconds:
+        usage: "COUNTER"
+        description: "Total waktu eksekusi (detik)"
+    - mean_exec_seconds:
+        usage: "GAUGE"
+        description: "Rata-rata waktu eksekusi sejak reset (detik)"
+    - max_exec_seconds:
+        usage: "GAUGE"
+        description: "Waktu eksekusi terlama sejak reset (detik)"
+    - rows:
+        usage: "COUNTER"
+        description: "Total baris yang dikembalikan/diubah"
