@@ -1,0 +1,32 @@
+# Custom query untuk postgres_exporter (--extend.query-path).
+# Nama metrik = <nama_blok>_<nama_kolom>, mis. pg_lock_waits_waiting_sessions.
+# Semua angka di-cast ke float8 agar terbaca sebagai angka oleh exporter.
+
+# Skenario 2 (krs_war): sesi yang antre lock & siapa biang keroknya.
+pg_lock_waits:
+  query: |
+    WITH waiting AS (
+      SELECT l.pid, l.waitstart
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted
+        AND a.datname = current_database()
+    )
+    SELECT
+      count(DISTINCT pid)::float8 AS waiting_sessions,
+      COALESCE(EXTRACT(EPOCH FROM now() - min(waitstart)), 0)::float8 AS max_wait_seconds,
+      (SELECT count(DISTINCT b.pid)
+         FROM (SELECT DISTINCT pid FROM waiting) w,
+              unnest(pg_blocking_pids(w.pid)) AS b(pid)
+        WHERE b.pid NOT IN (SELECT pid FROM waiting))::float8 AS root_blockers
+    FROM waiting
+  metrics:
+    - waiting_sessions:
+        usage: "GAUGE"
+        description: "Jumlah sesi yang sedang menunggu lock"
+    - max_wait_seconds:
+        usage: "GAUGE"
+        description: "Lama menunggu lock paling lama (detik)"
+    - root_blockers:
+        usage: "GAUGE"
+        description: "Jumlah sesi pemegang lock yang tidak sedang menunggu (biang kerok)"
