@@ -3,6 +3,20 @@
 Folder untuk konfigurasi Prometheus, postgres_exporter, node_exporter, Grafana (dashboard JSON, alert rule, contact point).
 Tambahkan service-nya ke `docker-compose.yml` di root (network default compose sudah bisa menjangkau `db` dan `app`).
 
+## Komponen
+
+| Service | Port host | Fungsi |
+|---|---|---|
+| `prometheus` | 9090 | scrape semua target tiap 10 dtk, simpan TSDB (volume `prometheus-data`) |
+| `postgres-exporter` | – | metrik PostgreSQL via role `monitor` |
+| `node-exporter` | – | metrik CPU/RAM/disk host Docker |
+| `grafana` | 3000 | visualisasi & alerting; datasource diprovisioning dari `grafana/provisioning/` |
+
+Konfigurasi scrape: `prometheus/prometheus.yml`. Setelah mengubahnya:
+`curl -X POST localhost:9090/-/reload`.
+
+Dashboard: simpan file JSON di `grafana/dashboards/`; otomatis muncul di folder **SIAKAD**.
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
