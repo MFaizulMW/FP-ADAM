@@ -7,10 +7,10 @@ Tambahkan service-nya ke `docker-compose.yml` di root (network default compose s
 
 | Service | Port host | Fungsi |
 |---|---|---|
-| `prometheus` | 9090 | scrape semua target tiap 10 dtk, simpan TSDB (volume `prometheus-data`) |
-| `postgres-exporter` | – | metrik PostgreSQL via role `monitor` |
+| `prometheus` | 127.0.0.1:9090 | scrape semua target tiap 10 dtk, simpan TSDB (volume `prometheus-data`) |
+| `postgres-exporter` | – | metrik PostgreSQL via role `monitor`, termasuk `pg_stat_statements` (`--collector.stat_statements`) |
 | `node-exporter` | – | metrik CPU/RAM/disk host Docker |
-| `grafana` | 3000 | visualisasi & alerting; datasource diprovisioning dari `grafana/provisioning/` |
+| `grafana` | 127.0.0.1:3000 | visualisasi & alerting; datasource diprovisioning dari `grafana/provisioning/` |
 
 Konfigurasi scrape: `prometheus/prometheus.yml`. Setelah mengubahnya:
 `curl -X POST localhost:9090/-/reload`.

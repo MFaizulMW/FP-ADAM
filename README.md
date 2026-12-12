@@ -40,7 +40,7 @@ App baru start setelah seed selesai. Pantau dengan `docker compose logs -f db`.
 | http://localhost:8000/metrics | Metrik aplikasi (latensi per endpoint, status skenario, pool) |
 | `localhost:5432` db `siakad` | user `siakad`/`siakad` (aplikasi), `monitor`/`monitor` (pg_monitor, untuk exporter) |
 | http://localhost:9090 | Prometheus (status target: `/targets`) |
-| http://localhost:3000 | Grafana, login `admin`/`admin` (lihat `.env`) |
+| http://localhost:3000 | Grafana, login sesuai `GRAFANA_ADMIN_USER`/`GRAFANA_ADMIN_PASSWORD` di `.env` (default `admin`/`admin` bila `.env` tidak ada) |
 
 **Akun:** semua mahasiswa (username = NIM) dan dosen (username = NIDN) berpassword `password123`.
 Contoh: mahasiswa aktif `2023010001`, dosen `0100000001`. Token admin default: `siakad-admin` (header `X-Admin-Token`).
