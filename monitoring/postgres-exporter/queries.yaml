@@ -30,3 +30,35 @@ pg_lock_waits:
     - root_blockers:
         usage: "GAUGE"
         description: "Jumlah sesi pemegang lock yang tidak sedang menunggu (biang kerok)"
+
+# Skenario 3 & 5: umur transaksi dan idle in transaction per aplikasi.
+pg_activity_xact:
+  query: |
+    SELECT
+      COALESCE(NULLIF(application_name, ''), 'unknown') AS application_name,
+      state,
+      count(*)::float8 AS sessions,
+      GREATEST(COALESCE(EXTRACT(EPOCH FROM max(now() - xact_start)), 0), 0)::float8 AS max_xact_age_seconds,
+      GREATEST(COALESCE(EXTRACT(EPOCH FROM max(now() - state_change)), 0), 0)::float8 AS max_state_age_seconds
+    FROM pg_stat_activity
+    WHERE datname = current_database()
+      AND backend_type = 'client backend'
+      AND usename <> current_user
+      AND state IS NOT NULL
+    GROUP BY 1, 2
+  metrics:
+    - application_name:
+        usage: "LABEL"
+        description: "application_name sesi (siakad-api, siakad-api-leaky, siakad-job-*, ...)"
+    - state:
+        usage: "LABEL"
+        description: "State sesi (active, idle, idle in transaction, ...)"
+    - sessions:
+        usage: "GAUGE"
+        description: "Jumlah sesi per aplikasi & state"
+    - max_xact_age_seconds:
+        usage: "GAUGE"
+        description: "Umur transaksi tertua (detik); 0 bila tidak ada transaksi terbuka"
+    - max_state_age_seconds:
+        usage: "GAUGE"
+        description: "Lama sesi terlama berada di state saat ini (detik)"
