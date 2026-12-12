@@ -17,6 +17,18 @@ Konfigurasi scrape: `prometheus/prometheus.yml`. Setelah mengubahnya:
 
 Dashboard: simpan file JSON di `grafana/dashboards/`; otomatis muncul di folder **SIAKAD**.
 
+### Catatan
+
+- Prometheus (9090) dan Grafana (3000) hanya di-bind ke `127.0.0.1`, jadi hanya bisa diakses dari mesin yang menjalankan compose.
+- `GRAFANA_ADMIN_PASSWORD` hanya dibaca saat volume `grafana-data` pertama kali dibuat. Untuk mengganti password setelahnya:
+  `docker compose exec grafana grafana cli admin reset-admin-password <password-baru>`
+- Collector `stat_statements` hanya mengekspor query teratas (berdasarkan total waktu), jadi rata-rata waktu query
+  dari metrik ini adalah rata-rata query terberat, bukan semua query.
+- Di Docker Desktop (Windows/Mac), node_exporter membaca **VM Linux milik Docker**, bukan laptop host. Metrik CPU/RAM/disk
+  yang tampil adalah sumber daya yang benar-benar tersedia untuk PostgreSQL.
+
+  
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
