@@ -27,7 +27,7 @@ Dashboard: simpan file JSON di `grafana/dashboards/`; otomatis muncul di folder 
 - Di Docker Desktop (Windows/Mac), node_exporter membaca **VM Linux milik Docker**, bukan laptop host. Metrik CPU/RAM/disk
   yang tampil adalah sumber daya yang benar-benar tersedia untuk PostgreSQL.
 
-  
+
 
 ## Yang sudah disediakan pilar Simulasi
 
@@ -70,3 +70,26 @@ FROM chaos_event WHERE $__timeFilter(ts) ORDER BY ts
 | Temp file | `SELECT temp_bytes FROM pg_stat_database WHERE datname = 'siakad'` |
 | Dead tuple > 20% | `SELECT relname, n_dead_tup * 100.0 / nullif(n_live_tup + n_dead_tup, 0) FROM pg_stat_user_tables` |
 | Cache hit < 95% | `SELECT blks_hit * 100.0 / nullif(blks_hit + blks_read, 0) FROM pg_stat_database WHERE datname = 'siakad'` |
+
+
+## Metrik custom (postgres-exporter)
+
+Didefinisikan di `postgres-exporter/queries.yaml` (`--extend.query-path`). Setelah mengubah file:
+`docker compose restart postgres-exporter`, lalu pastikan `pg_exporter_user_queries_load_error == 0`.
+
+| Metrik | Label | Arti | Skenario / alert |
+|---|---|---|---|
+| `pg_lock_waits_waiting_sessions` | – | sesi yang antre lock | 2 · lock > 5 |
+| `pg_lock_waits_max_wait_seconds` | – | antrean lock terlama | 2 |
+| `pg_lock_waits_root_blockers` | – | pemegang lock yang tidak ikut antre | 2 · bahan agen |
+| `pg_activity_xact_sessions` | `application_name`, `state` | jumlah sesi | 3 · idle in transaction |
+| `pg_activity_xact_max_xact_age_seconds` | `application_name`, `state` | umur transaksi tertua | 5 · transaksi > 60 dtk |
+| `pg_activity_xact_max_state_age_seconds` | `application_name`, `state` | lama di state saat ini | 3, 5 |
+| `pg_top_queries_{calls,exec_seconds,rows}` (counter) | `queryid`, `username`, `query` | statistik 10 query terberat | 1, 4 · top slow query |
+| `pg_top_queries_{mean,max}_exec_seconds` | `queryid`, `username`, `query` | rata-rata/maks sejak reset | 1, 4 |
+
+Catatan:
+- `--extend.query-path` berstatus deprecated (muncul warning di log) tetapi masih berfungsi di v0.17.1.
+  Alternatif jangka panjang: `sql_exporter`.
+- Sesi milik role `monitor` (exporter sendiri) dikecualikan dari semua metrik custom.
+- Saat koneksi DB habis (skenario 3 penuh), exporter juga bisa gagal konek sehingga metrik kosong; pantau `pg_up`.
