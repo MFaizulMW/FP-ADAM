@@ -121,6 +121,9 @@ services:
   postgres-exporter:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
     container_name: siakad-postgres-exporter
+    command:
+      # metrik per query dari pg_stat_statements (top query saja) untuk alert rata-rata waktu query
+      - --collector.stat_statements
     environment:
       # role read-only (pg_monitor) dari db/init/00_roles.sh
       DATA_SOURCE_NAME: postgresql://monitor:${MONITOR_DB_PASSWORD:-monitor}@db:5432/siakad?sslmode=disable
