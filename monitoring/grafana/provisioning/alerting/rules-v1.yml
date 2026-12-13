@@ -1,0 +1,294 @@
+# Alert rule v1. Berkas ini JSON yang juga YAML sah.
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "siakad-v1",
+      "folder": "SIAKAD",
+      "interval": "10s",
+      "rules": [
+        {
+          "uid": "siakad-querylatencyhigh",
+          "title": "QueryLatencyHigh",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "missing_index",
+            "category": "slow_query"
+          },
+          "annotations": {
+            "summary": "Rata-rata waktu query {{ printf \"%.0f\" $values.A.Value }} ms (ambang 500 ms)",
+            "description": "Rata-rata waktu eksekusi query di database siakad {{ printf \"%.0f\" $values.A.Value }} ms selama 1 menit. Periksa panel Top 10 slow query."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum(rate(pg_stat_statements_seconds_total{datname=\"siakad\"}[1m])) / sum(rate(pg_stat_statements_calls_total{datname=\"siakad\"}[1m])) * 1000",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        500
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-connectionshigh",
+          "title": "ConnectionsHigh",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "critical",
+            "scenario": "connection_exhaustion",
+            "category": "connection"
+          },
+          "annotations": {
+            "summary": "Koneksi terpakai {{ printf \"%.0f\" $values.A.Value }}% dari max_connections (ambang 80%)",
+            "description": "Koneksi PostgreSQL sudah {{ printf \"%.0f\" $values.A.Value }}% dari max_connections selama 1 menit. Periksa sesi idle in transaction."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum(pg_stat_activity_count) / max(pg_settings_max_connections) * 100",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        80
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-lockwaitshigh",
+          "title": "LockWaitsHigh",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "critical",
+            "scenario": "krs_war",
+            "category": "lock"
+          },
+          "annotations": {
+            "summary": "{{ printf \"%.0f\" $values.A.Value }} sesi menunggu lock (ambang 5)",
+            "description": "{{ printf \"%.0f\" $values.A.Value }} sesi antre lock selama 1 menit. Cari pemegang lock (root blocker)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "pg_lock_waits_waiting_sessions",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        5
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-postgresexporterdown",
+          "title": "PostgresExporterDown",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "Alerting",
+          "execErrState": "Alerting",
+          "labels": {
+            "severity": "critical",
+            "scenario": "umum",
+            "category": "availability"
+          },
+          "annotations": {
+            "summary": "postgres-exporter tidak bisa di-scrape",
+            "description": "Prometheus gagal mengambil metrik PostgreSQL selama 1 menit; semua alert database buta."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "up{job=\"postgres\"}",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "lt",
+                      "params": [
+                        1
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-postgresunreachable",
+          "title": "PostgresUnreachable",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "Alerting",
+          "execErrState": "Alerting",
+          "labels": {
+            "severity": "critical",
+            "scenario": "umum",
+            "category": "availability"
+          },
+          "annotations": {
+            "summary": "PostgreSQL tidak bisa dihubungi exporter",
+            "description": "pg_up = 0 atau hilang selama 1 menit: database mati atau koneksi habis."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "pg_up",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "lt",
+                      "params": [
+                        1
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
