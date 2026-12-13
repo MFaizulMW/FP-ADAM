@@ -46,6 +46,16 @@ Baris teratas berisi angka kunci; di bawahnya:
 | Transaksi | umur tertua dan sesi `idle in transaction` dari `pg_activity_xact_*` | 60 dtk |
 | CPU, memori, disk, filesystem | node_exporter | CPU 85% |
 
+## Notifikasi Telegram
+
+Contact point `telegram-siakad` dan notification policy diprovisioning dari `grafana/provisioning/alerting/`.
+
+1. Buat bot lewat @BotFather (`/newbot`), simpan tokennya.
+2. Masukkan bot ke grup, kirim `/start@nama_bot`, lalu buka `https://api.telegram.org/bot<TOKEN>/getUpdates`
+   dan ambil `chat.id` grup (angka negatif).
+3. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` di `.env`, lalu `docker compose up -d grafana`.
+4. Tes: Grafana → Alerting → Contact points → `telegram-siakad` → Test.
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
