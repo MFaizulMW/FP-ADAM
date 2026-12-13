@@ -1,0 +1,14 @@
+# Jangan memakai variabel "$" di sini: provisioning Grafana menganggapnya variabel env.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: siakad
+    template: |
+      {{ define "siakad.message" }}{{ range .Alerts }}{{ if eq .Status "firing" }}🔴 FIRING{{ else }}✅ RESOLVED{{ end }}: {{ .Labels.alertname }}
+      Ringkasan: {{ .Annotations.summary }}
+      Nilai: {{ .ValueString }}
+      Mulai: {{ .StartsAt.Format "02 Jan 15:04:05 MST" }}{{ if eq .Status "resolved" }}
+      Selesai: {{ .EndsAt.Format "02 Jan 15:04:05 MST" }}{{ end }}
+
+      {{ end }}{{ end }}
