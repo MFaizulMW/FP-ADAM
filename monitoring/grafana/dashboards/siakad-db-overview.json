@@ -10,6 +10,36 @@
     "from": "now-30m",
     "to": "now"
   },
+  "annotations": {
+    "list": [
+      {
+        "name": "Skenario ON",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "iconColor": "red",
+        "expr": "siakad_scenario_enabled == 1",
+        "step": "10s",
+        "titleFormat": "{{scenario}} ON",
+        "tagKeys": "scenario"
+      },
+      {
+        "name": "Mode FIX",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "enable": true,
+        "iconColor": "green",
+        "expr": "siakad_scenario_fixed == 1",
+        "step": "10s",
+        "titleFormat": "{{scenario}} FIX",
+        "tagKeys": "scenario"
+      }
+    ]
+  },
   "panels": [
     {
       "id": 1,
