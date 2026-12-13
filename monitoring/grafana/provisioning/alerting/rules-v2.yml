@@ -1,0 +1,350 @@
+# Alert rule v2. Berkas ini JSON yang juga YAML sah.
+{
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "siakad-v2",
+      "folder": "SIAKAD",
+      "interval": "10s",
+      "rules": [
+        {
+          "uid": "siakad-longtransaction",
+          "title": "LongTransaction",
+          "condition": "C",
+          "for": "10s",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "long_transaction",
+            "category": "transaction"
+          },
+          "annotations": {
+            "summary": "Ada transaksi berjalan {{ printf \"%.0f\" $values.A.Value }} dtk (ambang 60 dtk)",
+            "description": "Transaksi tertua sudah {{ printf \"%.0f\" $values.A.Value }} dtk. Cari sesi idle in transaction."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "max(pg_activity_xact_max_xact_age_seconds)",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        60
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-deadlockdetected",
+          "title": "DeadlockDetected",
+          "condition": "C",
+          "for": "0s",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "deadlock",
+            "category": "deadlock"
+          },
+          "annotations": {
+            "summary": "{{ printf \"%.0f\" $values.A.Value }} deadlock dalam 5 menit terakhir",
+            "description": "Deadlock bertambah; transaksi korban dibatalkan PostgreSQL. Periksa urutan penguncian."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "increase(pg_stat_database_deadlocks{datname=\"siakad\"}[5m])",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-tempfileshigh",
+          "title": "TempFilesHigh",
+          "condition": "C",
+          "for": "0s",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "heavy_report",
+            "category": "temp_file"
+          },
+          "annotations": {
+            "summary": "Temp file {{ printf \"%.0f\" $values.A.Value }} MB dalam 2 menit (ambang 100 MB)",
+            "description": "Query menulis {{ printf \"%.0f\" $values.A.Value }} MB temp file ke disk dalam 2 menit. Periksa query laporan dan work_mem."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "increase(pg_stat_database_temp_bytes{datname=\"siakad\"}[2m]) / 1048576",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        100
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-cpuhigh",
+          "title": "CpuHigh",
+          "condition": "C",
+          "for": "2m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "heavy_report",
+            "category": "resource"
+          },
+          "annotations": {
+            "summary": "CPU host {{ printf \"%.0f\" $values.A.Value }}% (ambang 85%)",
+            "description": "CPU host {{ printf \"%.0f\" $values.A.Value }}% selama 2 menit."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "100 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        85
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-deadtupleratiohigh",
+          "title": "DeadTupleRatioHigh",
+          "condition": "C",
+          "for": "1m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "table_bloat",
+            "category": "bloat"
+          },
+          "annotations": {
+            "summary": "Dead tuple tabel {{ $labels.relname }} {{ printf \"%.0f\" $values.A.Value }}% (ambang 20%)",
+            "description": "Tabel {{ $labels.relname }} berisi {{ printf \"%.0f\" $values.A.Value }}% dead tuple. Periksa autovacuum dan jalankan VACUUM (ANALYZE)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "pg_stat_user_tables_n_dead_tup{datname=\"siakad\"} / (pg_stat_user_tables_n_live_tup{datname=\"siakad\"} + pg_stat_user_tables_n_dead_tup{datname=\"siakad\"}) * 100 and (pg_stat_user_tables_n_live_tup{datname=\"siakad\"} + pg_stat_user_tables_n_dead_tup{datname=\"siakad\"}) > 10000",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        20
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "siakad-cachehitlow",
+          "title": "CacheHitLow",
+          "condition": "C",
+          "for": "5m",
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "labels": {
+            "severity": "warning",
+            "scenario": "umum",
+            "category": "cache"
+          },
+          "annotations": {
+            "summary": "Cache hit ratio {{ printf \"%.0f\" $values.A.Value }}% (ambang 95%)",
+            "description": "Cache hit ratio {{ printf \"%.0f\" $values.A.Value }}% selama 5 menit."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "prometheus",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum(rate(pg_stat_database_blks_hit{datname=\"siakad\"}[5m])) / (sum(rate(pg_stat_database_blks_hit{datname=\"siakad\"}[5m])) + sum(rate(pg_stat_database_blks_read{datname=\"siakad\"}[5m]))) * 100",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "relativeTimeRange": {
+                "from": 300,
+                "to": 0
+              },
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "lt",
+                      "params": [
+                        95
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -81,6 +81,31 @@ Label `severity`, `scenario`, `category` dipakai agen (tim C) untuk memilih diag
 Alert metrik memakai NoData/Error = OK agar data kosong tidak memicu notifikasi. Dua alert `availability` memakai
 `Alerting`, sehingga metrik yang hilang tetap terdeteksi.
 
+## Alert v2
+
+`grafana/provisioning/alerting/rules-v2.yml`, group `siakad-v2`, label sama seperti v1.
+
+| Alert | Kondisi | for | category |
+|---|---|---|---|
+| `LongTransaction` | umur transaksi tertua > 60 dtk | 10s | `transaction` |
+| `DeadlockDetected` | deadlock bertambah dalam 5 menit | 0s | `deadlock` |
+| `TempFilesHigh` | temp file > 100 MB dalam 2 menit | 0s | `temp_file` |
+| `CpuHigh` | CPU host > 85% | 2m | `resource` |
+| `DeadTupleRatioHigh` | dead tuple > 20% (tabel > 10.000 baris) | 1m | `bloat` |
+| `CacheHitLow` | cache hit ratio < 95% | 5m | `cache` |
+
+Skenario → alert:
+
+| # | Skenario | Alert |
+|---|---|---|
+| 1 | `missing_index` | `QueryLatencyHigh` |
+| 2 | `krs_war` | `LockWaitsHigh` |
+| 3 | `connection_exhaustion` | `ConnectionsHigh` |
+| 4 | `heavy_report` | `TempFilesHigh`, `CpuHigh` |
+| 5 | `long_transaction` | `LongTransaction` |
+| 6 | `deadlock` | `DeadlockDetected` |
+| 7 | `table_bloat` | `DeadTupleRatioHigh` |
+
 ## Integrasi agen (tim C)
 
 Semua alert, termasuk status resolved, dikirim ke Telegram **dan** ke agen.
