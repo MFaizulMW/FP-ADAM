@@ -7,3 +7,9 @@ policies:
     group_wait: 10s
     group_interval: 1m
     repeat_interval: 1h
+    # Semua alert ke agen DAN Telegram. Begitu ada route anak yang cocok, receiver di atas
+    # tidak dipakai lagi, jadi Telegram harus disebut ulang.
+    routes:
+      - receiver: agent-webhook
+        continue: true
+      - receiver: telegram-siakad

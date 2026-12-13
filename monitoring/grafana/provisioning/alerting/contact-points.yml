@@ -12,3 +12,12 @@ contactPoints:
           chatid: "$TELEGRAM_CHAT_ID "   # spasi disengaja: tanpa itu Grafana membacanya sebagai angka dan gagal start
           message: '{{ template "siakad.message" . }}'
           parse_mode: None          # teks polos: tanda ">" di ringkasan tidak merusak pesan
+  - orgId: 1
+    name: agent-webhook
+    receivers:
+      - uid: agent-webhook
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://agent:8080/webhook   # service agent (tim C) di network compose
+          httpMethod: POST

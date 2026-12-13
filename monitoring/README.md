@@ -72,6 +72,65 @@ Label `severity`, `scenario`, `category` dipakai agen (tim C) untuk memilih diag
 Alert metrik memakai NoData/Error = OK agar data kosong tidak memicu notifikasi. Dua alert `availability` memakai
 `Alerting`, sehingga metrik yang hilang tetap terdeteksi.
 
+## Integrasi agen (tim C)
+
+Semua alert, termasuk status resolved, dikirim ke Telegram **dan** ke agen.
+
+**Kontrak:** `POST http://agent:8080/webhook` di network compose, body JSON bawaan webhook Grafana, tanpa auth.
+Nama service harus `agent` dan harus membalas 2xx.
+
+| Field | Isi |
+|---|---|
+| `status` | `firing` atau `resolved` |
+| `receiver`, `groupLabels`, `commonLabels`, `commonAnnotations`, `title`, `message` | ringkasan per grup |
+| `alerts[].status`, `.startsAt`, `.endsAt`, `.fingerprint`, `.values`, `.generatorURL` | detail per alert |
+| `alerts[].labels` | `alertname`, `severity`, `scenario`, `category` |
+| `alerts[].annotations` | `summary`, `description` |
+
+Grup dibentuk per `alertname` dan `scenario`; alert yang masih aktif dikirim ulang tiap 1 jam (pakai `fingerprint`
+untuk deduplikasi). Selama service `agent` belum ada, log Grafana mencatat gagal kirim ke webhook.
+
+Contoh payload nyata (dipangkas; `values.A` = nilai terukur, `values.C` = 1 bila melewati ambang):
+
+```json
+{
+  "receiver": "agent-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "LockWaitsHigh",
+        "category": "lock",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "krs_war",
+        "server": "db:5432",
+        "severity": "critical"
+      },
+      "annotations": {
+        "description": "19 sesi antre lock selama 1 menit. Cari pemegang lock (root blocker).",
+        "summary": "19 sesi menunggu lock (ambang 5)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "ce0f70ba77619edd",
+      "values": {
+        "A": 19,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "LockWaitsHigh",
+    "scenario": "krs_war"
+  },
+  "title": "[FIRING:1] LockWaitsHigh krs_war (lock SIAKAD siakad-db postgres db:5432 critical)"
+}
+```
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
