@@ -46,6 +46,15 @@ Baris teratas berisi angka kunci; di bawahnya:
 | Transaksi | umur tertua dan sesi `idle in transaction` dari `pg_activity_xact_*` | 60 dtk |
 | CPU, memori, disk, filesystem | node_exporter | CPU 85% |
 
+Row **Dampak ke pengguna (API)** (metrik aplikasi):
+
+| Panel | Metrik |
+|---|---|
+| Latency p95 per route, p50 dan p95 | `histogram_quantile` atas `siakad_http_request_duration_seconds_bucket` |
+| Error/timeout per status, rasio error | `status` 5xx dan 409 (503 pool/database, 504 statement timeout, 409 deadlock) |
+| Throughput, request sedang diproses | `..._seconds_count`, `siakad_http_requests_in_flight` |
+| Pool koneksi, koneksi bocor | `siakad_pool_*`, `siakad_leaked_connections` |
+
 ## Notifikasi Telegram
 
 Contact point `telegram-siakad` dan notification policy diprovisioning dari `grafana/provisioning/alerting/`.
