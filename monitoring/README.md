@@ -54,7 +54,7 @@ Contact point `telegram-siakad` dan notification policy diprovisioning dari `gra
 2. Masukkan bot ke grup, kirim `/start@nama_bot`, lalu buka `https://api.telegram.org/bot<TOKEN>/getUpdates`
    dan ambil `chat.id` grup (angka negatif).
 3. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` di `.env`, lalu `docker compose up -d grafana`.
-4. Tes: Grafana → Alerting → Contact points → `telegram-siakad` → Test.
+4. Pastikan alert pertama masuk ke grup. Tombol Test di Grafana 12.0.2 gagal untuk contact point ini karena tidak memuat template kustom.
 
 ## Yang sudah disediakan pilar Simulasi
 
