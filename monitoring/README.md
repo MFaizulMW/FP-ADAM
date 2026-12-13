@@ -56,6 +56,22 @@ Contact point `telegram-siakad` dan notification policy diprovisioning dari `gra
 3. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` di `.env`, lalu `docker compose up -d grafana`.
 4. Pastikan alert pertama masuk ke grup. Tombol Test di Grafana 12.0.2 gagal untuk contact point ini karena tidak memuat template kustom.
 
+## Alert v1
+
+`grafana/provisioning/alerting/rules-v1.yml`, folder SIAKAD, group `siakad-v1`, evaluasi tiap 10 dtk, `for` 1 menit.
+Label `severity`, `scenario`, `category` dipakai agen (tim C) untuk memilih diagnosis.
+
+| Alert | Kondisi | severity | scenario | category |
+|---|---|---|---|---|
+| `QueryLatencyHigh` | rata-rata waktu query > 500 ms | warning | `missing_index` | `slow_query` |
+| `LockWaitsHigh` | sesi menunggu lock > 5 | critical | `krs_war` | `lock` |
+| `ConnectionsHigh` | koneksi > 80% `max_connections` | critical | `connection_exhaustion` | `connection` |
+| `PostgresExporterDown` | `up{job="postgres"}` = 0 | critical | `umum` | `availability` |
+| `PostgresUnreachable` | `pg_up` = 0 | critical | `umum` | `availability` |
+
+Alert metrik memakai NoData/Error = OK agar data kosong tidak memicu notifikasi. Dua alert `availability` memakai
+`Alerting`, sehingga metrik yang hilang tetap terdeteksi.
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
