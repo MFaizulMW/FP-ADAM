@@ -65,6 +65,14 @@ Contact point `telegram-siakad` dan notification policy diprovisioning dari `gra
 3. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` di `.env`, lalu `docker compose up -d grafana`.
 4. Pastikan alert pertama masuk ke grup. Tombol Test di Grafana 12.0.2 gagal untuk contact point ini karena tidak memuat template kustom.
 
+## Anotasi skenario dan dashboard per skenario
+
+Kedua dashboard menandai rentang `<skenario> ON` (merah) dan `<skenario> FIX` (hijau) dari metrik
+`siakad_scenario_{enabled,fixed}`, tanpa akses tambahan ke database.
+
+`grafana/dashboards/siakad-scenarios.json` — "SIAKAD · Skenario": satu row per skenario (1–7) berisi gejala utama
+beserta garis ambang alert dan status ON/FIX.
+
 ## Alert v1
 
 `grafana/provisioning/alerting/rules-v1.yml`, folder SIAKAD, group `siakad-v1`, evaluasi tiap 10 dtk, `for` 1 menit.
