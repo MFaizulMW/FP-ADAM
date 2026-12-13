@@ -29,6 +29,23 @@ Dashboard: simpan file JSON di `grafana/dashboards/`; otomatis muncul di folder 
 
 
 
+## Dashboard
+
+`grafana/dashboards/siakad-db-overview.json` — "SIAKAD · PostgreSQL Overview" (refresh 10 dtk, rentang 30 menit).
+Baris teratas berisi angka kunci; di bawahnya:
+
+| Panel | Metrik / query | Garis ambang |
+|---|---|---|
+| TPS | `rate` `pg_stat_database_xact_{commit,rollback}` | – |
+| Koneksi aktif vs max | `pg_stat_activity_count` per `state`, `pg_settings_max_connections` | 80% max |
+| Rata-rata latency query | `rate(..seconds_total) / rate(..calls_total)` dari `pg_stat_statements` | 500 ms |
+| Lock waits | `pg_lock_waits_{waiting_sessions,root_blockers}` | 5 |
+| Top 10 slow query | `pg_top_queries_*` (calls, mean, max, total) | – |
+| Cache hit ratio | `blks_hit / (blks_hit + blks_read)` | 95% |
+| Deadlock | `increase(pg_stat_database_deadlocks[5m])` | 1 |
+| Transaksi | umur tertua dan sesi `idle in transaction` dari `pg_activity_xact_*` | 60 dtk |
+| CPU, memori, disk, filesystem | node_exporter | CPU 85% |
+
 ## Yang sudah disediakan pilar Simulasi
 
 **Koneksi DB untuk exporter**
