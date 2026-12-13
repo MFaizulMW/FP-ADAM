@@ -73,6 +73,14 @@ Kedua dashboard menandai rentang `<skenario> ON` (merah) dan `<skenario> FIX` (h
 `grafana/dashboards/siakad-scenarios.json` — "SIAKAD · Skenario": satu row per skenario (1–7) berisi gejala utama
 beserta garis ambang alert dan status ON/FIX.
 
+## Tren slow query
+
+`grafana/dashboards/siakad-slow-query-trend.json` (rentang 7 hari): total waktu eksekusi, rata-rata latency, dan jumlah
+panggilan per jendela 24 jam bergulir, serta top query 24 jam terakhir.
+
+Keterbatasan: retensi Prometheus 15 hari; `/admin/stats/reset` memutus counter; hanya query teratas yang diekspor;
+riwayat jumlah alert belum ada karena metrik Grafana tidak di-scrape.
+
 ## Alert v1
 
 `grafana/provisioning/alerting/rules-v1.yml`, folder SIAKAD, group `siakad-v1`, evaluasi tiap 10 dtk, `for` 1 menit.
