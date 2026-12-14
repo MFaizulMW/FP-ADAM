@@ -36,7 +36,7 @@ SECTIONS: dict[str, str] = {
         GROUP BY 1, 2, 3 ORDER BY sessions DESC LIMIT 30
     """,
     "active_sessions": """
-        SELECT pid, usename, application_name, state, wait_event_type, wait_event,
+        SELECT pid, usename, application_name, state, wait_event_type, wait_event, backend_start, xact_start,
                round(extract(epoch FROM now() - xact_start)::numeric, 1)   AS xact_age_s,
                round(extract(epoch FROM now() - state_change)::numeric, 1) AS state_age_s,
                round(extract(epoch FROM now() - query_start)::numeric, 1)  AS query_age_s,
@@ -46,6 +46,30 @@ SECTIONS: dict[str, str] = {
         WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
           AND state IS DISTINCT FROM 'idle'
         ORDER BY xact_start NULLS LAST LIMIT 30
+    """,
+    # ---- bahan diagnosis connection & transaction ----
+    "idle_in_tx": """
+        SELECT pid, usename, application_name, backend_start, xact_start,
+               round(extract(epoch FROM now() - state_change)::numeric, 1) AS state_age_s,
+               round(extract(epoch FROM now() - xact_start)::numeric, 1)   AS xact_age_s,
+               left(query, 200) AS last_query
+        FROM pg_stat_activity
+        WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND state = 'idle in transaction'
+        ORDER BY state_change LIMIT 300
+    """,
+    "oldest_transactions": """
+        SELECT a.pid, a.usename, a.application_name, a.state, a.backend_start, a.xact_start,
+               round(extract(epoch FROM now() - a.xact_start)::numeric, 1)   AS xact_age_s,
+               round(extract(epoch FROM now() - a.state_change)::numeric, 1) AS state_age_s,
+               a.wait_event_type, a.wait_event,
+               (SELECT array_agg(DISTINCT c.relname::text)
+                  FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+                 WHERE l.pid = a.pid AND l.granted AND l.locktype = 'relation'
+                   AND c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace) AS locked_tables,
+               left(a.query, 300) AS query
+        FROM pg_stat_activity a
+        WHERE a.backend_type = 'client backend' AND a.pid <> pg_backend_pid() AND a.xact_start IS NOT NULL
+        ORDER BY a.xact_start LIMIT 10
     """,
     # ---- lock: siapa menunggu, siapa pemegang utama (root blocker), dan isi pg_locks ----
     "lock_waits": """
@@ -70,6 +94,7 @@ SECTIONS: dict[str, str] = {
             SELECT root AS pid, count(DISTINCT waiter) AS blocked_sessions FROM tree GROUP BY root
         )
         SELECT a.pid, a.usename, a.application_name, a.state, a.wait_event_type, a.wait_event,
+               a.backend_start, a.xact_start,
                round(extract(epoch FROM now() - a.xact_start)::numeric, 1)   AS xact_age_s,
                round(extract(epoch FROM now() - a.state_change)::numeric, 1) AS state_age_s,
                r.blocked_sessions, left(a.query, 300) AS query

@@ -5,6 +5,8 @@ import logging
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from . import actions as actionsmod
+from . import diagnosis as diagmod
 from . import snapshot as snapmod
 from .alerts import parse_payload
 from .config import settings
@@ -27,7 +29,7 @@ async def _safe_process(events):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "incidents": len(store.incidents)}
+    return {"status": "ok", "incidents": len(store.incidents), "dry_run": settings.dry_run}
 
 
 @app.get("/health/db", summary="Cek login role agent & hak aksesnya")
@@ -67,3 +69,15 @@ async def incident(incident_id: str):
 async def debug_snapshot():
     snap = await asyncio.to_thread(snapmod.take_snapshot)
     return {"summary": snapmod.summarize(snap), "snapshot": to_plain(snap)}
+
+
+@app.post("/debug/diagnose", summary="Diagnosis dari kondisi DB SEKARANG + rencana tindakan (selalu dry-run, tidak membuat insiden)")
+async def debug_diagnose(category: str | None = None):
+    snap = await asyncio.to_thread(snapmod.take_snapshot)
+    categories = [category] if category else list(diagmod.DIAGNOSERS)
+    out = []
+    for c in categories:
+        diag = diagmod.diagnose(c, snap, settings)
+        plan = await asyncio.to_thread(actionsmod.execute, diag["proposed_actions"], True, settings)
+        out.append({**diag, "plan_dry_run": plan})
+    return {"dry_run_forced": True, "snapshot_ok": snap.get("ok"), "snapshot_error": snap.get("error"), "diagnoses": to_plain(out)}

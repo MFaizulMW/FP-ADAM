@@ -199,6 +199,8 @@ services:
       # role `agent` dibuat oleh db/init/03_agent_role.sh
       AGENT_DB_DSN: postgresql://agent:${AGENT_DB_PASSWORD:-agent}@db:5432/siakad
       AGENT_DATA_DIR: /data
+      # true (bawaan) = agen hanya mencatat 'AKAN menghentikan sesi ...'; ubah ke false di .env untuk eksekusi nyata
+      AGENT_DRY_RUN: ${AGENT_DRY_RUN:-true}
     volumes:
       - agent-data:/data
     ports:
