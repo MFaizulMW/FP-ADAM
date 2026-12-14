@@ -4,6 +4,7 @@ Dibaca lewat role `agent` (pg_monitor). Tiap bagian dijalankan terpisah: satu ba
 (mis. ekstensi tidak ada) tidak menggagalkan yang lain, dan koneksi yang gagal dicatat sebagai
 `error` supaya insiden tetap tersimpan walau DB sedang penuh/mati.
 """
+import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from datetime import datetime, timezone
 import psycopg
 from psycopg.rows import dict_row
 
+from . import plans
 from .config import settings
 
 # Sesi milik agen & exporter dikecualikan dari statistik supaya tidak mengotori diagnosis.
@@ -137,11 +139,13 @@ SECTIONS: dict[str, str] = {
     """,
     # ---- tabel: dead tuple / vacuum ----
     "table_stats": """
-        SELECT schemaname || '.' || relname AS table_name, n_live_tup, n_dead_tup,
-               round(100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0), 1) AS dead_pct,
-               last_autovacuum, last_vacuum, last_autoanalyze,
-               pg_total_relation_size(relid) AS total_bytes
-        FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10
+        SELECT s.schemaname || '.' || s.relname AS table_name, s.n_live_tup, s.n_dead_tup,
+               round(100.0 * s.n_dead_tup / nullif(s.n_live_tup + s.n_dead_tup, 0), 1) AS dead_pct,
+               s.last_autovacuum, s.last_vacuum, s.last_autoanalyze,
+               pg_total_relation_size(s.relid) AS total_bytes,
+               c.reloptions
+        FROM pg_stat_user_tables s JOIN pg_class c ON c.oid = s.relid
+        ORDER BY s.n_dead_tup DESC LIMIT 10
     """,
     "settings": """
         SELECT name, setting, unit FROM pg_settings
@@ -151,6 +155,57 @@ SECTIONS: dict[str, str] = {
         ORDER BY name
     """,
 }
+
+
+_SELECT_RE = re.compile(r"^\s*(select|with)\b", re.I)
+_EXPLAIN_MAX = 4  # jumlah query yang di-EXPLAIN per snapshot
+
+
+def _explain_section(conn, snap: dict):
+    """EXPLAIN (GENERIC_PLAN) untuk query terlambat/berat: tidak menjalankan query, hanya SELECT, transaksi read-only.
+
+    Mengisi snap["explain"] (rencana + Seq Scan besar + node berat) dan snap["scanned_tables"] (jumlah baris & index tabel yang di-Seq Scan).
+    """
+    seen, cands = set(), []
+    for key in ("top_queries_mean", "top_queries_total"):
+        for r in snap.get(key) or []:
+            if r["queryid"] not in seen:
+                seen.add(r["queryid"])
+                cands.append(r)
+    out = []
+    for r in cands[:_EXPLAIN_MAX]:
+        item = {"queryid": r["queryid"], "mean_ms": r["mean_ms"], "calls": r["calls"], "temp_blks_written": r["temp_blks_written"], "query": r["query"]}
+        row = conn.execute(
+            "SELECT query FROM pg_stat_statements WHERE queryid = %s::bigint "
+            "AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) LIMIT 1",
+            (r["queryid"],),
+        ).fetchone()
+        full = (row or {}).get("query") or ""
+        body = full.strip().rstrip(";")
+        if not _SELECT_RE.match(body) or ";" in body:
+            item["error"] = "dilewati: bukan satu pernyataan SELECT"
+            out.append(item)
+            continue
+        try:
+            with conn.transaction():
+                conn.execute("SET LOCAL statement_timeout = '3s'")
+                conn.execute("SET LOCAL transaction_read_only = on")
+                lines = [list(x.values())[0] for x in conn.execute("EXPLAIN (GENERIC_PLAN) " + body).fetchall()]
+            item["plan"] = "\n".join(lines)[:3000]
+            item.update(plans.parse_plan(lines))
+        except psycopg.Error as e:
+            item["error"] = str(e).strip().splitlines()[0]
+        out.append(item)
+    snap["explain"] = out
+
+    tables = sorted({sc["table"].split(".")[-1] for it in out for sc in it.get("seq_scans", [])})
+    scanned = {}
+    if tables:
+        for r in conn.execute("SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE relname = ANY(%s)", (tables,)).fetchall():
+            scanned[r["relname"]] = {"n_live_tup": r["n_live_tup"], "indexes": []}
+        for r in conn.execute("SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY(%s)", (tables,)).fetchall():
+            scanned.setdefault(r["tablename"], {"n_live_tup": None, "indexes": []})["indexes"].append(r["indexdef"])
+    snap["scanned_tables"] = scanned
 
 
 def take_snapshot(dsn: str | None = None) -> dict:
@@ -179,6 +234,12 @@ def take_snapshot(dsn: str | None = None) -> dict:
             except psycopg.Error as e:
                 snap["section_errors"][name] = str(e).strip().splitlines()[0]
                 snap[name] = []
+        try:
+            _explain_section(conn, snap)
+        except psycopg.Error as e:
+            snap["section_errors"]["explain"] = str(e).strip().splitlines()[0]
+            snap.setdefault("explain", [])
+            snap.setdefault("scanned_tables", {})
     snap["ok"] = not snap["section_errors"]
     snap["duration_s"] = round(time.monotonic() - t0, 2)
     return snap
