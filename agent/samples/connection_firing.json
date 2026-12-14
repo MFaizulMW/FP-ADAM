@@ -1,0 +1,36 @@
+{
+  "receiver": "agent-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "ConnectionsHigh",
+        "category": "connection",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "connection_exhaustion",
+        "server": "db:5432",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "97 koneksi dari 100 (ambang 80%)",
+        "description": "97 koneksi dari 100 (ambang 80%)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "sample-conn-0001",
+      "values": {
+        "A": 1,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "ConnectionsHigh",
+    "scenario": "connection_exhaustion"
+  },
+  "title": "[FIRING:1] ConnectionsHigh connection_exhaustion"
+}

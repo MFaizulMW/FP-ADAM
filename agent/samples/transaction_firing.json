@@ -1,0 +1,36 @@
+{
+  "receiver": "agent-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "LongTransaction",
+        "category": "transaction",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "long_transaction",
+        "server": "db:5432",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "transaksi tertua 77 dtk (ambang 60 dtk)",
+        "description": "transaksi tertua 77 dtk (ambang 60 dtk)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "sample-tx-0001",
+      "values": {
+        "A": 1,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "LongTransaction",
+    "scenario": "long_transaction"
+  },
+  "title": "[FIRING:1] LongTransaction long_transaction"
+}

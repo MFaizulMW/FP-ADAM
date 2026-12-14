@@ -76,6 +76,9 @@ class IncidentStore:
             "generator_url": ev.generator_url,
             "events": [{"ts": _now(), "type": "firing"}],
             "snapshots": {},
+            "diagnosis": None,
+            "actions": [],
+            "duration_s": None,
         }
         self.incidents[inc["id"]] = inc
         self._save(inc)
@@ -89,13 +92,33 @@ class IncidentStore:
         inc["snapshots"][phase] = to_plain(snapshot)
         self._save(inc)
 
+    def set_diagnosis(self, inc: dict, diagnosis: dict):
+        inc["diagnosis"] = to_plain(diagnosis)
+        self._save(inc)
+
+    def set_actions(self, inc: dict, results: list[dict], dry_run: bool):
+        inc["actions"] = to_plain(results)
+        inc["actions_dry_run"] = dry_run
+        self._save(inc)
+
     def resolve(self, inc: dict, ev: AlertEvent):
         inc["status"] = "resolved"
         inc["resolved_at"] = ev.ends_at or _now()
         inc["events"].append({"ts": _now(), "type": "resolved"})
+        try:  # lama insiden dihitung dari saat agen membukanya sampai alert pulih
+            opened = datetime.fromisoformat(inc["opened_at"])
+            closed = datetime.now(timezone.utc)
+            inc["duration_s"] = round((closed - opened).total_seconds())
+        except (ValueError, TypeError):
+            pass
         self._save(inc)
 
     def summaries(self) -> list[dict]:
-        keys = ("id", "alertname", "scenario", "category", "severity", "status", "opened_at", "resolved_at", "summary")
-        rows = [{k: i.get(k) for k in keys} | {"repeats": sum(e["type"] == "repeat" for e in i["events"]), "snapshots": list(i["snapshots"])} for i in self.incidents.values()]
+        keys = ("id", "alertname", "scenario", "category", "severity", "status", "opened_at", "resolved_at", "summary", "duration_s")
+        rows = [{k: i.get(k) for k in keys} | {
+            "repeats": sum(e["type"] == "repeat" for e in i["events"]),
+            "snapshots": list(i["snapshots"]),
+            "diagnosis": (i.get("diagnosis") or {}).get("title"),
+            "actions": [f"{a['status']}:{a['kind']}:{a['pid']}" for a in i.get("actions", [])],
+        } for i in self.incidents.values()]
         return sorted(rows, key=lambda r: r["opened_at"], reverse=True)

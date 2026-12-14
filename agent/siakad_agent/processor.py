@@ -1,19 +1,29 @@
-"""Alur penanganan alert (tahap 1-2 dari agent/ALUR.md): deduplikasi -> snapshot -> catat insiden.
+"""Alur penanganan alert (tahap 0-3 dari agent/ALUR.md):
+deduplikasi -> snapshot -> diagnosis -> tindakan (dry-run bawaan) -> catat insiden.
 
-Tahap diagnosis, follow-up, dan resume report akan dipasang setelah snapshot di `process_events`.
+Resume report (tahap 4) dipasang setelah tindakan di `_handle_firing`.
 """
 import asyncio
 import logging
 from typing import Callable
 
+from . import actions as actionsmod
+from . import diagnosis as diagmod
 from . import snapshot as snapmod
 from .alerts import AlertEvent
+from .config import Settings, settings
 from .store import IncidentStore
 
 log = logging.getLogger("agent.processor")
 
 
-async def process_events(events: list[AlertEvent], store: IncidentStore, take: Callable[[], dict] = snapmod.take_snapshot) -> list[dict]:
+async def process_events(
+    events: list[AlertEvent],
+    store: IncidentStore,
+    take: Callable[[], dict] = snapmod.take_snapshot,
+    execute: Callable = actionsmod.execute,
+    cfg: Settings = settings,
+) -> list[dict]:
     """Proses semua alert dalam satu payload webhook. Satu snapshot dipakai bersama oleh semua insiden baru di payload itu."""
     needs: list[tuple[dict, str]] = []
 
@@ -52,4 +62,28 @@ async def process_events(events: list[AlertEvent], store: IncidentStore, take: C
     except Exception:  # ringkasan hanya untuk log; snapshot sudah tersimpan
         log.exception("gagal membuat ringkasan snapshot")
     log.info("  detail lengkap: GET /incidents/<id> atau file %s", store.dir)
+
+    acted: set[int] = set()  # pid yang sudah ditindak pada payload ini (insiden berbeda tidak menindak sesi yang sama dua kali)
+    for inc, phase in needs:
+        if phase == "firing":
+            await _handle_firing(inc, snap, store, execute, cfg, acted)
     return [i for i, _ in needs]
+
+
+async def _handle_firing(inc: dict, snap: dict, store: IncidentStore, execute: Callable, cfg: Settings, acted: set):
+    """Diagnosis lalu tindakan. Kegagalan di sini tidak boleh menghilangkan snapshot yang sudah tersimpan."""
+    try:
+        diag = diagmod.diagnose(inc["category"], snap, cfg)
+        store.set_diagnosis(inc, diag)
+        for line in diagmod.render(diag):
+            log.info("  %s", line)
+        proposals = diag["proposed_actions"]
+        if not proposals:
+            log.info("  TINDAKAN: tidak ada yang diusulkan")
+            return
+        results = await asyncio.to_thread(execute, proposals, cfg.dry_run, cfg, acted)
+        store.set_actions(inc, results, cfg.dry_run)
+        for line in actionsmod.render(results, cfg.dry_run):
+            log.info(line)
+    except Exception:
+        log.exception("diagnosis/tindakan gagal untuk insiden %s", inc["id"])

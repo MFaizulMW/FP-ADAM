@@ -13,5 +13,17 @@ class Settings:
     statement_timeout_ms: int = field(default_factory=lambda: int(os.environ.get("AGENT_STATEMENT_TIMEOUT_MS", "5000")))
     top_n: int = field(default_factory=lambda: int(os.environ.get("AGENT_TOP_N", "10")))
 
+    # ---- tindakan otomatis ----
+    # AMAN BAWAAN: hanya nilai eksplisit false/0/no/off yang mematikan dry-run.
+    dry_run: bool = field(default_factory=lambda: os.environ.get("AGENT_DRY_RUN", "true").strip().lower() not in ("false", "0", "no", "off"))
+    # pemegang lock baru dianggap "macet" bila transaksinya sudah selama ini (dtk); lebih singkat = kontensi biasa
+    lock_root_min_age_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_LOCK_ROOT_MIN_AGE_S", "30")))
+    # sesi idle in transaction dianggap bocor bila diam selama ini (dtk)
+    conn_idle_min_age_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_CONN_IDLE_MIN_AGE_S", "20")))
+    # transaksi dianggap terlalu panjang (selaras dengan alert LongTransaction: 60 dtk)
+    tx_max_age_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_TX_MAX_AGE_S", "60")))
+    # batas jumlah tindakan per insiden (pengaman bila terjadi salah deteksi massal)
+    max_actions: int = field(default_factory=lambda: int(os.environ.get("AGENT_MAX_ACTIONS", "100")))
+
 
 settings = Settings()

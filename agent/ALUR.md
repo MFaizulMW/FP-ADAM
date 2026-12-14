@@ -30,11 +30,11 @@ flowchart TD
 
     classDef done fill:#d4edda,stroke:#2e7d32,color:#000;
     classDef todo fill:#fff3cd,stroke:#b58900,color:#000;
-    class A,B,C,D,E,F,G,O done;
-    class H,I,J,K,L,M,N,P,Q,R todo;
+    class A,B,C,D,E,F,G,H,I,J,K,L,M,O done;
+    class N,P,Q,R todo;
 ```
 
-Hijau = sudah ada di skeleton; kuning = tahap berikutnya.
+Hijau = sudah ada; kuning = tahap berikutnya (resume report dan laporan harian).
 
 ## Tahap dan status
 
@@ -42,38 +42,52 @@ Hijau = sudah ada di skeleton; kuning = tahap berikutnya.
 |---|---|---|
 | 0 | Terima webhook, deduplikasi berdasar `fingerprint`, simpan insiden (file JSON) | selesai |
 | 1 | Snapshot: sesi per state, sesi aktif, antrean lock + root blocker, `pg_locks`, query teratas, dead tuple, setting | selesai |
-| 2 | Diagnosis per `category` (tabel di bawah) | berikutnya |
-| 3 | Tindakan aman: dry-run dulu, whitelist, batas waktu, log aksi | berikutnya |
+| 2 | Diagnosis per `category` | selesai untuk `lock`, `connection`, `transaction`; kategori lain hanya tersimpan snapshot-nya |
+| 3 | Tindakan aman: dry-run bawaan, kebijakan per aplikasi, verifikasi ulang, log audit | selesai untuk ketiga kategori |
 | 4 | Resume report ke Telegram + Markdown/PDF | berikutnya |
 | 5 | Laporan harian terjadwal | berikutnya |
 
-## Usulan diagnosis dan tindakan per kategori
+## Diagnosis dan tindakan per kategori
 
-Label `category` sudah dikirim oleh alert Tim B. Isi kolom ini perlu disepakati tim sebelum tahap 2–3 dibuat.
-
-| `category` | Alert | Diagnosis dari snapshot | Tindakan otomatis (usulan) | Rekomendasi |
+| `category` | Alert | Diagnosis | Tindakan otomatis | Status |
 |---|---|---|---|---|
-| `slow_query` | QueryLatencyHigh | query dengan `mean_ms` tertinggi; `EXPLAIN (GENERIC_PLAN)` mencari Seq Scan di tabel besar | tidak ada | `CREATE INDEX` yang hilang |
-| `lock` | LockWaitsHigh | root blocker + jumlah sesi yang antre | `pg_cancel_backend` root blocker bila umur transaksi melewati ambang | persempit lock, pakai UPDATE atomik |
-| `connection` | ConnectionsHigh | sesi `idle in transaction` tertua per aplikasi | `pg_terminate_backend` sesi idle lama milik aplikasi non-whitelist | pool koneksi, `idle_in_transaction_session_timeout` |
-| `transaction` | LongTransaction | transaksi tertua + aplikasi pemiliknya | cancel/terminate job pelaku (mis. `siakad-job-rekonsiliasi-*`) | panggilan eksternal di luar transaksi |
-| `deadlock` | DeadlockDetected | jumlah deadlock + query tukar kelas | tidak ada | urutan kunci konsisten (`ORDER BY id`) |
-| `temp_file`, `resource` | TempFilesHigh, CpuHigh | query dengan `temp_blks_written` terbesar | cancel query laporan yang melewati ambang | materialized view, naikkan `work_mem` |
-| `bloat` | DeadTupleRatioHigh | tabel dengan `dead_pct` tertinggi | `VACUUM (ANALYZE)` tabel itu | autovacuum agresif per tabel |
-| `cache` | CacheHitLow | cache hit + query dengan `shared_blks_read` besar | tidak ada | tambah memori / index |
-| `availability` | PostgresExporterDown, PostgresUnreachable | cek koneksi dari agen | tidak ada | notifikasi saja |
+| `lock` | LockWaitsHigh | pemegang lock teratas (root blocker) + seluruh antrean di belakangnya; membedakan **macet** dan **kontensi** | macet (diam atau satu query berjalan ≥ 30 dtk): `terminate` bila `idle in transaction`, `cancel` bila aktif. Kontensi: tidak ada tindakan | selesai |
+| `connection` | ConnectionsHigh | komposisi state koneksi dan aplikasi pemilik; kebocoran = `idle in transaction` ≥ 50% | `terminate` sesi `idle in transaction` yang diam ≥ 20 dtk milik aplikasi yang diizinkan | selesai |
+| `transaction` | LongTransaction | transaksi ≥ 60 dtk, tabel yang dikunci, jumlah sesi yang ditahan | `terminate` bila diam ≥ 20 dtk; `cancel` bila satu query berjalan ≥ 60 dtk; transaksi panjang yang aktif bekerja tidak ditindak | selesai |
+| `slow_query` | QueryLatencyHigh | top query + `EXPLAIN (GENERIC_PLAN)` | tidak ada; rekomendasi `CREATE INDEX` | belum |
+| `deadlock` | DeadlockDetected | counter deadlock + log PostgreSQL | tidak ada | belum |
+| `temp_file`, `resource` | TempFilesHigh, CpuHigh | query dengan `temp_blks_written` terbesar | cancel query laporan | belum |
+| `bloat` | DeadTupleRatioHigh | tabel dengan `dead_pct` tertinggi | `VACUUM (ANALYZE)` (perlu hak pemilik tabel) | belum |
+| `cache`, `availability` | CacheHitLow, Postgres*Down | cache hit; cek koneksi | tidak ada | belum |
 
-## Aturan keselamatan (usulan)
+**Kontensi vs macet.** Umur transaksi pemegang lock tidak bisa dipakai: umur itu sudah menghitung waktu antre sebelum ia mendapat lock,
+sehingga pada war KRS pemegang yang hanya memegang lock 0,3 dtk tampak "berumur puluhan detik". Ukurannya adalah **lama sesi berada di state sekarang**
+(diam untuk `idle in transaction`, lama query untuk `active`). Menghentikan pemegang yang hanya sebentar memegang lock tidak mengurangi antrean dan hanya
+menggagalkan permintaan pengguna, maka untuk kontensi agen menyarankan perbaikan desain (UPDATE atomik), bukan membunuh sesi.
 
-1. **`DRY_RUN=true` sebagai bawaan**: agen hanya mencatat apa yang *akan* dilakukan sampai tim menyalakan eksekusi.
-2. **Whitelist (jangan disentuh)**: sesi `siakad-agent`, `postgres_exporter`, sesi milik superuser, dan sesi non-client (autovacuum, replikasi).
-3. Aksi hanya pada sesi yang melewati ambang umur, satu aksi per sesi, dengan jeda antar aksi.
-4. Setiap aksi dicatat: waktu, pid, aplikasi, query, alasan, hasil.
-5. Aksi destruktif (`terminate`) hanya untuk aplikasi pelaku yang dikenali lewat `application_name`; sisanya cukup `cancel` atau rekomendasi.
+## Aturan keselamatan (berlaku di kode)
+
+1. **`AGENT_DRY_RUN=true` bawaan.** Agen hanya mencatat `AKAN terminate pid ...`. Hanya nilai `false`/`0`/`no`/`off` yang menyalakan eksekusi.
+2. **Kebijakan per `application_name`** ([policy.py](siakad_agent/policy.py), bersumber dari tabel tim Simulasi). Aplikasi tak dikenal tidak pernah dihentikan.
+
+   | application_name | cancel | terminate |
+   |---|---|---|
+   | `siakad-api-leaky` | ya | ya |
+   | `siakad-job-rekonsiliasi-N` | ya | ya |
+   | `siakad-api` (pool normal) | ya | **tidak** |
+   | `siakad-job-update-nilai`, `siakad-tukar-kelas-N` | tidak | tidak |
+   | `siakad-chaos-admin`, `siakad-panel-status`, `siakad-agent`, `postgres_exporter`; role `postgres`/`monitor`/`agent` | **dilindungi** | **dilindungi** |
+
+3. **Verifikasi ulang tepat sebelum bertindak**: sesi masih ada, `client backend`, `application_name`, `backend_start` (bukan pid yang dipakai ulang),
+   `xact_start` (transaksi yang sama), state, dan umurnya masih di atas ambang. Bila ada yang berubah, tindakan dilewati.
+4. Maksimal `AGENT_MAX_ACTIONS` (100) tindakan per insiden; satu pid ditindak sekali per payload.
+5. Setiap hasil (termasuk yang dilewati dan alasannya) ditulis ke `actions.jsonl` dan ke insiden.
+
+Ambang (environment, bawaan): `AGENT_LOCK_ROOT_MIN_AGE_S=30`, `AGENT_CONN_IDLE_MIN_AGE_S=20`, `AGENT_TX_MAX_AGE_S=60`, `AGENT_MAX_ACTIONS=100`.
 
 ## Keputusan yang masih terbuka
 
-- **Isi whitelist dan ambang umur** tiap aksi: perlu disepakati dengan Tim A (pembuat skenario) dan Tim B (pemilik alert).
-- **`VACUUM`** di PostgreSQL 16 hanya boleh dijalankan pemilik tabel (`siakad`). Role `agent` belum bisa; opsinya memberi agen akses lewat role pemilik atau membuat fungsi `SECURITY DEFINER`.
-- **Log deadlock**: agen belum membaca file log PostgreSQL. Untuk skenario deadlock diagnosis awalnya dari `pg_stat_database.deadlocks` dan query yang aktif.
+- **Persetujuan tim** atas tabel kebijakan dan ambang di atas (terutama: apakah `terminate` pada `siakad-job-rekonsiliasi-N` boleh otomatis saat demo).
+- **`VACUUM`** di PostgreSQL 16 hanya boleh dijalankan pemilik tabel (`siakad`). Role `agent` belum bisa; opsinya memberi agen akses lewat role pemilik atau fungsi `SECURITY DEFINER`.
+- **Log deadlock**: usul membaca file log lewat volume `pgdata` yang di-mount read-only ke container agen (lebih sempit daripada hak `pg_read_server_files`).
 - **Resume report**: format akhir (Markdown dan/atau PDF) dan isi pesan Telegram.
