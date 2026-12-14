@@ -1,0 +1,36 @@
+{
+  "receiver": "agent-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "DeadTupleRatioHigh",
+        "category": "bloat",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "table_bloat",
+        "server": "db:5432",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "dead tuple tabel nilai 33% (ambang 20%)",
+        "description": "dead tuple tabel nilai 33% (ambang 20%)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "sample-bloat-0001",
+      "values": {
+        "A": 1,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "DeadTupleRatioHigh",
+    "scenario": "table_bloat"
+  },
+  "title": "[FIRING:1] DeadTupleRatioHigh table_bloat"
+}

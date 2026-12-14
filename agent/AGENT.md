@@ -4,7 +4,7 @@ Alur lengkap, kebijakan, dan rencana tahap ada di [ALUR.md](ALUR.md). Agen ini p
 
 1. menerima alert Grafana di `/webhook`,
 2. mengambil **snapshot** PostgreSQL (sesi, lock, query teratas, tabel),
-3. membuat **diagnosis** per kategori alert (`lock`, `connection`, `transaction`),
+3. membuat **diagnosis** untuk 10 kategori alert (lock, connection, transaction, slow_query, temp_file, resource, bloat, deadlock, cache, availability), termasuk `EXPLAIN` untuk slow query,
 4. melakukan **tindakan aman** (cancel/terminate sesi) atau, secara bawaan, hanya **mencatat rencananya** (dry-run).
 
 Resume report ke Telegram dan laporan harian belum ada.
@@ -16,7 +16,8 @@ agent/
 │   ├── alerts.py      membaca payload webhook Grafana
 │   ├── processor.py   alur: deduplikasi -> snapshot -> diagnosis -> tindakan -> catat insiden
 │   ├── snapshot.py    query snapshot
-│   ├── diagnosis.py   diagnosis lock / connection / transaction (fungsi murni)
+│   ├── diagnosis.py   diagnosis semua kategori (fungsi murni)
+│   ├── plans.py       pengurai keluaran EXPLAIN
 │   ├── policy.py      kebijakan: sesi mana yang boleh dihentikan
 │   ├── actions.py     eksekusi dengan verifikasi ulang, dry-run, log audit
 │   ├── store.py       insiden sebagai file JSON (volume agent-data)
@@ -59,7 +60,7 @@ curl -X POST http://localhost:8080/webhook -H "Content-Type: application/json" -
 docker compose logs agent --tail 40
 ```
 
-Contoh lain: `connection_firing.json`, `transaction_firing.json`, `heavy_report_firing.json` (kategori belum didukung, hanya snapshot).
+Contoh lain: `connection_firing.json`, `transaction_firing.json`, `slow_query_firing.json`, `bloat_firing.json`, `deadlock_firing.json`, `heavy_report_firing.json` (dua alert sekaligus).
 Setelah selesai, tutup insidennya dengan `lock_waits_resolved.json` (pasangan `firing`/`resolved` dikenali lewat fingerprint `sample-lock-0001`).
 Fingerprint contoh sengaja berbeda dari alert asli Grafana supaya tidak saling mengganggu.
 
@@ -83,8 +84,12 @@ Yang diharapkan (alert muncul setelah ±1 menit):
 | 5 `long_transaction` | LongTransaction | transaksi panjang oleh `siakad-job-rekonsiliasi-N`, mengunci `pembayaran`, menahan sesi lain | `terminate` job (dry-run: "AKAN") |
 | 3 `connection_exhaustion` | ConnectionsHigh | kebocoran koneksi: banyak `idle in transaction` dari `siakad-api-leaky` | `terminate` sesi bocor yang diam ≥ 20 dtk |
 | 2 `krs_war` | LockWaitsHigh | **kontensi lock** pada tabel `kelas`; pemegang lock berganti-ganti | **tidak ada** (menghentikan pemegang tidak mengurangi antrean); saran: UPDATE atomik |
+| 1 `missing_index` | QueryLatencyHigh | Seq Scan pada `mahasiswa`/`krs`/`nilai`, kolom filter tanpa index | tidak ada; saran `CREATE INDEX CONCURRENTLY ...` |
+| 4 `heavy_report` | TempFilesHigh, CpuHigh | query rekap IPK menulis temp file besar ke disk (melebihi `work_mem`) | tidak ada; saran materialized view |
+| 6 `deadlock` | DeadlockDetected | pola `FOR UPDATE ... ANY` pada `kelas` | tidak ada; saran urutan kunci konsisten |
+| 7 `table_bloat` | DeadTupleRatioHigh | tabel `nilai`, autovacuum dimatikan, UPDATE massal | tidak ada; saran `RESET (autovacuum_enabled)` + `VACUUM (ANALYZE)` |
 
-Untuk skenario 2 *memang tidak ada tindakan*: agen sengaja membedakan antrean akibat kontensi dari sesi yang macet.
+Hanya skenario 3 dan 5 yang berujung tindakan (menghentikan sesi). Pada skenario 2 *memang tidak ada tindakan*: agen sengaja membedakan antrean akibat kontensi dari sesi yang macet. Skenario 1, 4, 6, 7 berujung rekomendasi.
 
 Tanpa menunggu alert, kondisi **saat ini** bisa dianalisis kapan saja (selalu dry-run, tidak membuat insiden):
 
@@ -121,13 +126,14 @@ pytest                                                                 # tes tan
 AGENT_TEST_DSN=postgresql://agent:agent@localhost:5432/siakad pytest  # + tes terhadap PostgreSQL nyata
 ```
 
-Tes database membuat sesi korban berlabel `siakad-*` dan tabel sementara `agent_test_lock` lalu menghapusnya; sebaiknya dijalankan saat tidak ada skenario aktif.
+Tes database membuat sesi korban berlabel `siakad-*` dan tabel sementara (`agent_test_lock`, `agent_test_big`, `agent_test_bloat`) lalu menghapusnya; jalankan saat tidak ada skenario aktif.
+Tes slow query memanggil `pg_stat_statements_reset()` sehingga hanya jalan bila `AGENT_TEST_RESET_STATS=1` diberikan (statistik query Anda ikut ter-reset).
 
 ## Status verifikasi
 
 Sudah diuji terhadap PostgreSQL 16 nyata: snapshot, lock bersama antrean, transaksi `idle in transaction`, koneksi penuh 95/100,
 dry-run (tidak ada sesi yang berubah), eksekusi nyata (hanya sesi yang diizinkan terputus; `siakad-chaos-admin` dan `siakad-api` tetap hidup),
-dan kontensi lock yang dikenali tanpa tindakan.
+kontensi lock yang dikenali tanpa tindakan, `EXPLAIN` yang menemukan Seq Scan dan index yang hilang pada tabel 60 ribu baris, serta bloat dengan autovacuum dimatikan.
 
 **Belum diuji:** build image Docker, perubahan `docker-compose.yml`, alert sungguhan dari Grafana, dan perilaku pada skenario penuh di Docker Anda
 (angka ambang mungkin perlu disesuaikan setelah dicoba). Langkah "Menjalankan" dan "Uji 2" adalah verifikasinya.

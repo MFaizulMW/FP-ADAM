@@ -42,23 +42,24 @@ Hijau = sudah ada; kuning = tahap berikutnya (resume report dan laporan harian).
 |---|---|---|
 | 0 | Terima webhook, deduplikasi berdasar `fingerprint`, simpan insiden (file JSON) | selesai |
 | 1 | Snapshot: sesi per state, sesi aktif, antrean lock + root blocker, `pg_locks`, query teratas, dead tuple, setting | selesai |
-| 2 | Diagnosis per `category` | selesai untuk `lock`, `connection`, `transaction`; kategori lain hanya tersimpan snapshot-nya |
-| 3 | Tindakan aman: dry-run bawaan, kebijakan per aplikasi, verifikasi ulang, log audit | selesai untuk ketiga kategori |
+| 2 | Diagnosis per `category` (10 kategori alert Tim B), termasuk `EXPLAIN` untuk slow query | selesai |
+| 3 | Tindakan aman: dry-run bawaan, kebijakan per aplikasi, verifikasi ulang, log audit | selesai (`lock`, `connection`, `transaction`; kategori lain hanya rekomendasi) |
 | 4 | Resume report ke Telegram + Markdown/PDF | berikutnya |
 | 5 | Laporan harian terjadwal | berikutnya |
 
 ## Diagnosis dan tindakan per kategori
 
-| `category` | Alert | Diagnosis | Tindakan otomatis | Status |
-|---|---|---|---|---|
-| `lock` | LockWaitsHigh | pemegang lock teratas (root blocker) + seluruh antrean di belakangnya; membedakan **macet** dan **kontensi** | macet (diam atau satu query berjalan ≥ 30 dtk): `terminate` bila `idle in transaction`, `cancel` bila aktif. Kontensi: tidak ada tindakan | selesai |
-| `connection` | ConnectionsHigh | komposisi state koneksi dan aplikasi pemilik; kebocoran = `idle in transaction` ≥ 50% | `terminate` sesi `idle in transaction` yang diam ≥ 20 dtk milik aplikasi yang diizinkan | selesai |
-| `transaction` | LongTransaction | transaksi ≥ 60 dtk, tabel yang dikunci, jumlah sesi yang ditahan | `terminate` bila diam ≥ 20 dtk; `cancel` bila satu query berjalan ≥ 60 dtk; transaksi panjang yang aktif bekerja tidak ditindak | selesai |
-| `slow_query` | QueryLatencyHigh | top query + `EXPLAIN (GENERIC_PLAN)` | tidak ada; rekomendasi `CREATE INDEX` | belum |
-| `deadlock` | DeadlockDetected | counter deadlock + log PostgreSQL | tidak ada | belum |
-| `temp_file`, `resource` | TempFilesHigh, CpuHigh | query dengan `temp_blks_written` terbesar | cancel query laporan | belum |
-| `bloat` | DeadTupleRatioHigh | tabel dengan `dead_pct` tertinggi | `VACUUM (ANALYZE)` (perlu hak pemilik tabel) | belum |
-| `cache`, `availability` | CacheHitLow, Postgres*Down | cache hit; cek koneksi | tidak ada | belum |
+| `category` | Alert | Diagnosis | Tindakan otomatis |
+|---|---|---|---|
+| `lock` | LockWaitsHigh | pemegang lock teratas (root blocker) + seluruh antrean di belakangnya; membedakan **macet** dan **kontensi** | macet (diam atau satu query berjalan ≥ 30 dtk): `terminate` bila `idle in transaction`, `cancel` bila aktif. Kontensi: tidak ada tindakan |
+| `connection` | ConnectionsHigh | komposisi state koneksi dan aplikasi pemilik; kebocoran = `idle in transaction` ≥ 50% | `terminate` sesi `idle in transaction` yang diam ≥ 20 dtk milik aplikasi yang diizinkan |
+| `transaction` | LongTransaction | transaksi ≥ 60 dtk, tabel yang dikunci, jumlah sesi yang ditahan | `terminate` bila diam ≥ 20 dtk; `cancel` bila satu query berjalan ≥ 60 dtk; transaksi panjang yang aktif bekerja tidak ditindak |
+| `slow_query` | QueryLatencyHigh | query dengan rata-rata terlama + `EXPLAIN (GENERIC_PLAN)`: Seq Scan pada tabel besar, kolom filter, ada/tidaknya index | tidak ada; rekomendasi `CREATE INDEX CONCURRENTLY` (B-tree atau GIN trigram untuk `ILIKE`) |
+| `temp_file`, `resource` | TempFilesHigh, CpuHigh | query dengan `temp_blks_written` terbesar, node Sort/Hash berat, `work_mem` | tidak ada; rekomendasi materialized view, jadwal di luar jam sibuk, `work_mem` per sesi |
+| `bloat` | DeadTupleRatioHigh | tabel dengan `dead_pct` tertinggi, autovacuum dimatikan (`reloptions`), transaksi lama penahan `xmin` | tidak ada (`VACUUM` perlu hak pemilik tabel); rekomendasi `RESET (autovacuum_enabled)` dan `VACUUM (ANALYZE)` |
+| `deadlock` | DeadlockDetected | counter deadlock + query yang mengunci banyak baris (`FOR UPDATE ... ANY`) | tidak ada; rekomendasi urutan kunci konsisten (`ORDER BY id`) dan retry |
+| `cache` | CacheHitLow | cache hit ratio, query dengan pembacaan disk terbanyak, Seq Scan | tidak ada |
+| `availability` | PostgresExporterDown, PostgresUnreachable | bila agen sendiri gagal konek: "slot koneksi habis" atau "tidak dapat dijangkau"; bila agen bisa konek: masalah ada di jalur exporter | tidak ada |
 
 **Kontensi vs macet.** Umur transaksi pemegang lock tidak bisa dipakai: umur itu sudah menghitung waktu antre sebelum ia mendapat lock,
 sehingga pada war KRS pemegang yang hanya memegang lock 0,3 dtk tampak "berumur puluhan detik". Ukurannya adalah **lama sesi berada di state sekarang**

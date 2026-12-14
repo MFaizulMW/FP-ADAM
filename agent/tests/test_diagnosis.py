@@ -165,6 +165,6 @@ def test_transaction_di_bawah_ambang_dan_aplikasi_tak_dikenal():
 def test_snapshot_gagal_dan_kategori_belum_didukung():
     d = diagnosis.diagnose("lock", {"error": "tidak bisa konek ke database: too many clients"}, CFG)
     assert "gagal" in d["title"] and d["proposed_actions"] == []
-    d = diagnosis.diagnose("bloat", {}, CFG)
+    d = diagnosis.diagnose("kategori-fiktif", {}, CFG)
     assert "Belum ada modul" in d["title"] and d["proposed_actions"] == []
-    assert diagnosis.render(d)[0].startswith("DIAGNOSIS [bloat]")
+    assert diagnosis.render(d)[0].startswith("DIAGNOSIS [kategori-fiktif]")

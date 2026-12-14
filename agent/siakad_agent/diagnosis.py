@@ -11,7 +11,7 @@ Bentuk diagnosis:
 import re
 from collections import Counter
 
-from . import policy
+from . import plans, policy
 from .config import Settings
 
 _TABLE_RE = re.compile(r"\b(?:from|update|into|join)\s+([a-z_][a-z0-9_]*)", re.I)
@@ -280,12 +280,258 @@ def diagnose_transaction(snap: dict, cfg: Settings) -> dict:
     )
 
 
+# --------------------------------------------------------------------------- slow_query
+def _index_covers(indexes: list[str], col: str) -> bool:
+    for d in indexes or []:
+        cols = d.split("(", 1)[1] if "(" in d else ""
+        if re.search(rf"\b{re.escape(col)}\b", cols):
+            return True
+    return False
+
+
+def _index_sql(table: str, col: str, op: str) -> str:
+    if op in ("~~*", "~~"):
+        return f"CREATE INDEX CONCURRENTLY idx_{table}_{col}_trgm ON {table} USING gin ({col} gin_trgm_ops);"
+    return f"CREATE INDEX CONCURRENTLY idx_{table}_{col} ON {table} ({col});"
+
+
+def diagnose_slow_query(snap: dict, cfg: Settings) -> dict:
+    tops = snap.get("top_queries_mean") or snap.get("top_queries_total") or []
+    if not tops:
+        return _diag("slow_query", "Tidak ada data query di pg_stat_statements", "Statistik kosong (mungkin baru di-reset).", "rendah",
+                     ["pg_stat_statements tidak mengembalikan query"], ["Ulangi diagnosis setelah beban berjalan beberapa saat."])
+    top = tops[0]
+    findings = [
+        f"query terlambat teratas: rata-rata {top.get('mean_ms')} ms, maks {top.get('max_ms')} ms, {top.get('calls')} panggilan",
+        f"query: {_short(top.get('query'), 110)}",
+    ]
+    scanned = snap.get("scanned_tables") or {}
+    big, recs, sqls = [], [], []
+    for ex in snap.get("explain") or []:
+        for sc in ex.get("seq_scans", []):
+            tbl = sc["table"].split(".")[-1]
+            n = (scanned.get(tbl) or {}).get("n_live_tup") or 0
+            if n >= 10_000 or sc["cost_end"] >= 1_000:
+                big.append((ex, sc, tbl, n))
+
+    missing = False
+    for ex, sc, tbl, n in big[:3]:
+        info = scanned.get(tbl) or {}
+        cols = plans.filter_columns(sc.get("filter"))
+        size = f"~{n:,} baris".replace(",", ".") if n else f"biaya {sc['cost_end']:g}"
+        findings.append(f"Seq Scan pada tabel {tbl} ({size}), filter: {_short(sc.get('filter'), 90)}")
+        for col, op in cols:
+            if _index_covers(info.get("indexes"), col):
+                findings.append(f"  kolom {col}: sudah ada index tetapi tidak dipakai (periksa ANALYZE/tipe data)")
+            else:
+                missing = True
+                findings.append(f"  kolom {col}: tidak ada index yang mencakupnya")
+                sqls.append(_index_sql(tbl, col, op))
+    if big:
+        tbl0 = big[0][2]
+        title = f"Query lambat akibat Seq Scan pada {tbl0}"
+        if missing:
+            cause = (f"Query terlambat membaca seluruh tabel {tbl0} (Seq Scan) karena tidak ada index pada kolom yang dipakai untuk menyaring. "
+                     "Pola ini sesuai dengan index yang hilang/belum dibuat.")
+            conf = "tinggi"
+            recs = ["Buat index yang hilang (CONCURRENTLY agar tidak mengunci tabel):"] + [f"  {q}" for q in dict.fromkeys(sqls)]
+        else:
+            cause = f"Query terlambat melakukan Seq Scan pada {tbl0} meski ada index yang relevan; kemungkinan statistik usang atau tipe data tidak cocok."
+            conf = "sedang"
+            recs = ["Jalankan ANALYZE pada tabel itu dan bandingkan lagi dengan EXPLAIN ANALYZE.", "Pastikan tipe parameter sama dengan tipe kolom (hindari cast implisit)."]
+        recs.append("Setelah index dibuat, reset statistik (pg_stat_statements_reset) lalu ukur ulang.")
+    else:
+        explained = [e for e in snap.get("explain") or [] if "plan" in e]
+        title, conf = "Query lambat, tidak terlihat Seq Scan besar", "rendah"
+        cause = "Rencana eksekusi tidak menunjukkan Seq Scan pada tabel besar" + ("." if explained else " (rencana tidak bisa diambil).")
+        recs = ["Tinjau rencana lengkap dengan EXPLAIN (ANALYZE, BUFFERS) di lingkungan uji.", "Periksa kontensi lock dan beban bersamaan (kategori lock/connection)."]
+        if not explained:
+            findings.append("EXPLAIN tidak tersedia: " + "; ".join(e.get("error", "?") for e in (snap.get("explain") or [])[:2]))
+    return _diag("slow_query", title, cause, conf, findings, recs)
+
+
+# --------------------------------------------------------------------------- temp_file / resource
+def _temp_mb(r):
+    return (r.get("temp_blks_written") or 0) * 8 / 1024
+
+
+def diagnose_heavy(snap: dict, cfg: Settings, category: str) -> dict:
+    seen, qs = set(), []
+    for k in ("top_queries_total", "top_queries_mean"):
+        for r in snap.get(k) or []:
+            if r["queryid"] not in seen:
+                seen.add(r["queryid"])
+                qs.append(r)
+    db = (snap.get("database") or [{}])[0]
+    work_mem = next((f"{r['setting']}{r.get('unit') or ''}" for r in snap.get("settings") or [] if r["name"] == "work_mem"), "?")
+    findings = [f"temp file kumulatif database: {db.get('temp_files')} file / {(db.get('temp_bytes') or 0) / 1e6:.0f} MB; work_mem = {work_mem}"]
+    by_temp = sorted(qs, key=_temp_mb, reverse=True)
+    heavy = by_temp[0] if by_temp and _temp_mb(by_temp[0]) > 1 else None
+    recs = [
+        "Pra-agregasi hasil laporan (materialized view) dan segarkan terjadwal, bukan menghitung ulang tiap permintaan.",
+        "Jadwalkan/batasi laporan berat di luar jam sibuk agar tidak berebut CPU dan disk dengan transaksi normal.",
+        "Bila perlu, naikkan work_mem hanya untuk sesi laporan (SET LOCAL work_mem = '64MB'), bukan global.",
+    ]
+    if heavy:
+        findings.append(f"query dengan temp file terbesar: {_temp_mb(heavy):.0f} MB ditulis ke disk, rata-rata {heavy.get('mean_ms')} ms, {heavy.get('calls')} panggilan")
+        findings.append(f"query: {_short(heavy.get('query'), 110)}")
+        ex = next((e for e in snap.get("explain") or [] if e["queryid"] == heavy["queryid"] and "plan" in e), None)
+        if ex and ex.get("heavy_nodes"):
+            top_nodes = sorted(ex["heavy_nodes"], key=lambda n: -n["rows"])[:3]
+            findings.append("node berat pada rencana: " + ", ".join(f"{n['node']} (~{n['rows']:,} baris)".replace(",", ".") for n in top_nodes))
+        for sc in (ex or {}).get("seq_scans", [])[:2]:
+            findings.append(f"Seq Scan pada {sc['table']} (biaya {sc['cost_end']:g})")
+        title = "Query berat menulis temp file ke disk" if category == "temp_file" else "CPU tinggi akibat query berat"
+        cause = (f"Satu query agregasi/pengurutan besar tidak muat dalam work_mem ({work_mem}) sehingga menumpahkan {_temp_mb(heavy):.0f} MB ke disk "
+                 "dan memakan CPU; query lain ikut melambat.")
+        return _diag(category, title, cause, "tinggi", findings, recs)
+
+    if qs:
+        top = qs[0]
+        findings.append(f"query dengan total waktu terbesar: {top.get('total_ms')} ms ({top.get('calls')} panggilan): {_short(top.get('query'), 100)}")
+    title = "CPU tinggi, belum ada query dengan temp file besar" if category == "resource" else "Temp file naik, query penyebab tidak terlihat"
+    return _diag(category, title, "Tidak ada query yang menulis temp file besar pada statistik saat ini; penyebab perlu ditinjau dari query dengan total waktu terbesar.",
+                 "rendah", findings, recs[:2])
+
+
+def diagnose_temp_file(snap, cfg):
+    return diagnose_heavy(snap, cfg, "temp_file")
+
+
+def diagnose_resource(snap, cfg):
+    return diagnose_heavy(snap, cfg, "resource")
+
+
+# --------------------------------------------------------------------------- bloat
+def diagnose_bloat(snap: dict, cfg: Settings) -> dict:
+    rows = [t for t in snap.get("table_stats") or [] if (t.get("dead_pct") or 0) >= 20 and (t.get("n_live_tup") or 0) + (t.get("n_dead_tup") or 0) >= 10_000]
+    if not rows:
+        return _diag("bloat", "Tidak ada tabel dengan dead tuple tinggi saat snapshot", "Rasio dead tuple sudah turun (autovacuum mungkin sudah bekerja).", "rendah",
+                     [f"tabel teratas: {(snap.get('table_stats') or [{}])[0].get('table_name')} {(snap.get('table_stats') or [{}])[0].get('dead_pct')}%"], ["Pantau ulang."])
+    t0 = rows[0]
+    name = t0["table_name"].split(".")[-1]
+    off = [t for t in rows if any("autovacuum_enabled=false" in (o or "") for o in (t.get("reloptions") or []))]
+    findings = []
+    for t in rows[:3]:
+        mb = (t.get("total_bytes") or 0) / 1e6
+        findings.append(f"{t['table_name']}: {t['dead_pct']}% dead tuple ({t['n_dead_tup']:,} baris), ukuran {mb:.0f} MB, autovacuum terakhir {t.get('last_autovacuum') or 'belum pernah'}".replace(",", "."))
+    for t in off:
+        findings.append(f"{t['table_name']}: autovacuum DIMATIKAN lewat storage parameter ({', '.join(t['reloptions'])})")
+    job = [a for a in snap.get("connections_by_state") or [] if (a.get("application_name") or "").startswith("siakad-job-update")]
+    if job:
+        findings.append(f"ada sesi {job[0]['application_name']} (UPDATE massal) yang aktif")
+    long_tx = [x for x in snap.get("oldest_transactions") or [] if (x.get("xact_age_s") or 0) >= cfg.tx_max_age_s]
+    if long_tx:
+        findings.append(f"transaksi tertua berumur {_fmt_age(long_tx[0]['xact_age_s'])} menahan pembersihan (xmin)")
+
+    if off:
+        cause = f"Autovacuum dimatikan pada tabel {name} sehingga baris lama dari UPDATE massal tidak pernah dibersihkan dan tabel membengkak."
+        conf = "tinggi"
+    elif long_tx:
+        cause = f"Dead tuple pada {name} tidak bisa dibersihkan karena ada transaksi lama yang menahan xmin."
+        conf = "sedang"
+    else:
+        cause = f"UPDATE massal pada {name} menghasilkan dead tuple lebih cepat daripada kecepatan autovacuum."
+        conf = "sedang"
+    recs = []
+    if off:
+        recs.append(f"Aktifkan lagi autovacuum: ALTER TABLE {name} RESET (autovacuum_enabled);")
+    recs += [
+        f"Bersihkan sekarang: VACUUM (ANALYZE) {name};  (perlu hak pemilik tabel; agen belum menjalankannya otomatis)",
+        f"Buat autovacuum lebih agresif untuk tabel ini: ALTER TABLE {name} SET (autovacuum_vacuum_scale_factor = 0.02);",
+        "Pecah UPDATE massal menjadi batch kecil dengan jeda agar autovacuum sempat bekerja.",
+    ]
+    return _diag("bloat", f"Table bloat pada {name}", cause, conf, findings, recs)
+
+
+# --------------------------------------------------------------------------- deadlock
+def diagnose_deadlock(snap: dict, cfg: Settings) -> dict:
+    db = (snap.get("database") or [{}])[0]
+    findings = [f"counter deadlock database (kumulatif): {db.get('deadlocks')}"]
+    multi = [q for q in (snap.get("top_queries_total") or []) + (snap.get("top_queries_mean") or [])
+             if re.search(r"for update", q.get("query") or "", re.I) and re.search(r"any\s*\(", q.get("query") or "", re.I)]
+    swap = [a for a in snap.get("connections_by_state") or [] if (a.get("application_name") or "").startswith("siakad-tukar-kelas")]
+    if multi:
+        findings.append(f"query yang mengunci beberapa baris sekaligus: {_short(multi[0]['query'], 100)}")
+    if swap:
+        findings.append(f"ada sesi {swap[0]['application_name']} yang aktif")
+    conf = "sedang" if multi else "rendah"
+    cause = ("Dua transaksi saling menunggu karena mengunci beberapa baris dengan urutan berlawanan (mis. A lalu B melawan B lalu A). "
+             "PostgreSQL memutus salah satunya setelah deadlock_timeout." if multi else
+             "Counter deadlock bertambah. Pihak yang bentrok tidak terlihat dari statistik; detailnya ada di log PostgreSQL.")
+    return _diag(
+        "deadlock", "Deadlock terdeteksi", cause, conf, findings,
+        [
+            "Kunci baris dengan urutan yang konsisten, mis. SELECT ... WHERE id = ANY(...) ORDER BY id FOR UPDATE.",
+            "Perpendek transaksi dan hindari pekerjaan lambat di dalam transaksi.",
+            "Terapkan retry otomatis pada error SQLSTATE 40P01 di sisi aplikasi.",
+            "Pembacaan log deadlock oleh agen belum aktif; lihat $PGDATA/log untuk pasangan query yang bentrok.",
+        ],
+    )
+
+
+# --------------------------------------------------------------------------- cache
+def diagnose_cache(snap: dict, cfg: Settings) -> dict:
+    db = (snap.get("database") or [{}])[0]
+    qs = sorted((snap.get("top_queries_total") or []) + (snap.get("top_queries_mean") or []), key=lambda r: -(r.get("shared_blks_read") or 0))
+    findings = [f"cache hit ratio {db.get('cache_hit_pct')}% (ambang alert 95%)"]
+    if qs and (qs[0].get("shared_blks_read") or 0) > 0:
+        findings.append(f"query dengan pembacaan disk terbanyak: {qs[0]['shared_blks_read']:,} blok: {_short(qs[0]['query'], 90)}".replace(",", "."))
+    seq = [s for e in snap.get("explain") or [] for s in e.get("seq_scans", [])]
+    if seq:
+        findings.append(f"Seq Scan pada {seq[0]['table']} memaksa pembacaan tabel penuh")
+    return _diag(
+        "cache", "Cache hit ratio rendah",
+        "Banyak data dibaca dari disk, bukan dari memori. Penyebab umum: Seq Scan pada tabel besar, atau working set lebih besar dari shared_buffers/RAM.",
+        "sedang" if seq else "rendah", findings,
+        ["Tambahkan index agar query tidak membaca tabel penuh (lihat diagnosis slow_query).", "Pertimbangkan menaikkan shared_buffers atau memori server bila working set memang besar."],
+    )
+
+
+# --------------------------------------------------------------------------- availability
+def availability_from_error(error: str) -> dict:
+    e = error.lower()
+    if "too many clients" in e or "remaining connection slots" in e:
+        title, cause = "Database menolak koneksi: slot koneksi habis", "PostgreSQL masih hidup tetapi semua slot koneksi terpakai; koneksi baru ditolak."
+        recs = ["Lihat diagnosis kategori connection (sesi idle in transaction / bocor).", "Putus sesi yang bocor lalu pastikan aplikasi memakai pool."]
+    elif "refused" in e or "could not connect" in e or "timeout" in e or "no route" in e:
+        title, cause = "Database tidak dapat dijangkau", "Koneksi ke PostgreSQL gagal (container mati, jaringan, atau sedang restart)."
+        recs = ["Cek status container: docker compose ps dan docker compose logs db.", "Periksa kesehatan disk/memori host."]
+    else:
+        title, cause = "Database tidak dapat diakses oleh agen", error
+        recs = ["Periksa GET /health/db dan log PostgreSQL."]
+    return _diag("availability", title, cause, "tinggi", [error], recs)
+
+
+def diagnose_availability(snap: dict, cfg: Settings) -> dict:
+    db = (snap.get("database") or [{}])[0]
+    return _diag(
+        "availability", "Database hidup dari sisi agen; masalah ada di jalur pemantauan",
+        "Agen berhasil terhubung ke PostgreSQL, jadi database tersedia. Alert berasal dari exporter/pemantauan: exporter bisa gagal konek saat slot koneksi hampir penuh atau saat exporter restart.",
+        "sedang", [f"koneksi klien {db.get('client_connections')}/{db.get('max_connections')}"],
+        ["Periksa container postgres-exporter: docker compose ps dan docker compose logs postgres-exporter.", "Cek apakah koneksi sempat penuh (kategori connection)."],
+    )
+
+
 # --------------------------------------------------------------------------- pintu masuk
-DIAGNOSERS = {"lock": diagnose_lock, "connection": diagnose_connection, "transaction": diagnose_transaction}
+DIAGNOSERS = {
+    "lock": diagnose_lock,
+    "connection": diagnose_connection,
+    "transaction": diagnose_transaction,
+    "slow_query": diagnose_slow_query,
+    "temp_file": diagnose_temp_file,
+    "resource": diagnose_resource,
+    "bloat": diagnose_bloat,
+    "deadlock": diagnose_deadlock,
+    "cache": diagnose_cache,
+    "availability": diagnose_availability,
+}
 
 
 def diagnose(category: str, snap: dict, cfg: Settings) -> dict:
     if snap.get("error"):
+        if category == "availability":  # untuk alert ketersediaan, snapshot yang gagal justru jawabannya
+            return availability_from_error(snap["error"])
         return _diag(
             category, "Snapshot gagal, diagnosis tidak bisa dibuat", snap["error"], "rendah",
             [snap["error"]], ["Periksa ketersediaan database dan hak akses role agent (GET /health/db)."],
@@ -295,7 +541,7 @@ def diagnose(category: str, snap: dict, cfg: Settings) -> dict:
         return _diag(
             category, f"Belum ada modul diagnosis untuk kategori '{category}'",
             "Snapshot tersimpan di insiden untuk analisis manual.", "rendah",
-            [f"kategori yang sudah didukung: {', '.join(DIAGNOSERS)}"], [],
+            [f"kategori yang didukung: {', '.join(DIAGNOSERS)}"], [],
         )
     return fn(snap, cfg)
 
