@@ -64,6 +64,11 @@ def _short(q, n=90):
     return (q or "").replace("\n", " ")[:n]
 
 
+def _num(x) -> str:
+    """Angka dengan pemisah ribuan titik (format Indonesia), tanpa menyentuh teks lain seperti SQL."""
+    return f"{x:,}".replace(",", ".")
+
+
 def _fmt_age(v):
     return f"{v:g} dtk" if v is not None else "?"
 
@@ -318,7 +323,7 @@ def diagnose_slow_query(snap: dict, cfg: Settings) -> dict:
     for ex, sc, tbl, n in big[:3]:
         info = scanned.get(tbl) or {}
         cols = plans.filter_columns(sc.get("filter"))
-        size = f"~{n:,} baris".replace(",", ".") if n else f"biaya {sc['cost_end']:g}"
+        size = f"~{_num(n)} baris" if n else f"biaya {sc['cost_end']:g}"
         findings.append(f"Seq Scan pada tabel {tbl} ({size}), filter: {_short(sc.get('filter'), 90)}")
         for col, op in cols:
             if _index_covers(info.get("indexes"), col):
@@ -378,7 +383,7 @@ def diagnose_heavy(snap: dict, cfg: Settings, category: str) -> dict:
         ex = next((e for e in snap.get("explain") or [] if e["queryid"] == heavy["queryid"] and "plan" in e), None)
         if ex and ex.get("heavy_nodes"):
             top_nodes = sorted(ex["heavy_nodes"], key=lambda n: -n["rows"])[:3]
-            findings.append("node berat pada rencana: " + ", ".join(f"{n['node']} (~{n['rows']:,} baris)".replace(",", ".") for n in top_nodes))
+            findings.append("node berat pada rencana: " + ", ".join(f"{n['node']} (~{_num(n['rows'])} baris)" for n in top_nodes))
         for sc in (ex or {}).get("seq_scans", [])[:2]:
             findings.append(f"Seq Scan pada {sc['table']} (biaya {sc['cost_end']:g})")
         title = "Query berat menulis temp file ke disk" if category == "temp_file" else "CPU tinggi akibat query berat"
@@ -414,7 +419,7 @@ def diagnose_bloat(snap: dict, cfg: Settings) -> dict:
     findings = []
     for t in rows[:3]:
         mb = (t.get("total_bytes") or 0) / 1e6
-        findings.append(f"{t['table_name']}: {t['dead_pct']}% dead tuple ({t['n_dead_tup']:,} baris), ukuran {mb:.0f} MB, autovacuum terakhir {t.get('last_autovacuum') or 'belum pernah'}".replace(",", "."))
+        findings.append(f"{t['table_name']}: {t['dead_pct']}% dead tuple ({_num(t['n_dead_tup'])} baris), ukuran {mb:.0f} MB, autovacuum terakhir {t.get('last_autovacuum') or 'belum pernah'}")
     for t in off:
         findings.append(f"{t['table_name']}: autovacuum DIMATIKAN lewat storage parameter ({', '.join(t['reloptions'])})")
     job = [a for a in snap.get("connections_by_state") or [] if (a.get("application_name") or "").startswith("siakad-job-update")]
@@ -476,7 +481,7 @@ def diagnose_cache(snap: dict, cfg: Settings) -> dict:
     qs = sorted((snap.get("top_queries_total") or []) + (snap.get("top_queries_mean") or []), key=lambda r: -(r.get("shared_blks_read") or 0))
     findings = [f"cache hit ratio {db.get('cache_hit_pct')}% (ambang alert 95%)"]
     if qs and (qs[0].get("shared_blks_read") or 0) > 0:
-        findings.append(f"query dengan pembacaan disk terbanyak: {qs[0]['shared_blks_read']:,} blok: {_short(qs[0]['query'], 90)}".replace(",", "."))
+        findings.append(f"query dengan pembacaan disk terbanyak: {_num(qs[0]['shared_blks_read'])} blok: {_short(qs[0]['query'], 90)}")
     seq = [s for e in snap.get("explain") or [] for s in e.get("seq_scans", [])]
     if seq:
         findings.append(f"Seq Scan pada {seq[0]['table']} memaksa pembacaan tabel penuh")

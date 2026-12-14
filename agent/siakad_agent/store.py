@@ -101,6 +101,18 @@ class IncidentStore:
         inc["actions_dry_run"] = dry_run
         self._save(inc)
 
+    def save_report(self, inc: dict, phase: str, text: str) -> Path:
+        """Simpan resume report Markdown ke <data_dir>/reports/<id>-<phase>.md."""
+        rdir = self.dir.parent / "reports"
+        rdir.mkdir(parents=True, exist_ok=True)
+        path = rdir / f"{inc['id']}-{phase}.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def set_report(self, inc: dict, phase: str, path: Path, telegram: dict):
+        inc.setdefault("reports", {})[phase] = {"ts": _now(), "file": str(path), "telegram": telegram}
+        self._save(inc)
+
     def resolve(self, inc: dict, ev: AlertEvent):
         inc["status"] = "resolved"
         inc["resolved_at"] = ev.ends_at or _now()
@@ -120,5 +132,6 @@ class IncidentStore:
             "snapshots": list(i["snapshots"]),
             "diagnosis": (i.get("diagnosis") or {}).get("title"),
             "actions": [f"{a['status']}:{a['kind']}:{a['pid']}" for a in i.get("actions", [])],
+            "reports": {p: r["telegram"].get("sent") for p, r in (i.get("reports") or {}).items()},
         } for i in self.incidents.values()]
         return sorted(rows, key=lambda r: r["opened_at"], reverse=True)

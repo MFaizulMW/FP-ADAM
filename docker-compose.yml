@@ -201,6 +201,10 @@ services:
       AGENT_DATA_DIR: /data
       # true (bawaan) = agen hanya mencatat 'AKAN menghentikan sesi ...'; ubah ke false di .env untuk eksekusi nyata
       AGENT_DRY_RUN: ${AGENT_DRY_RUN:-true}
+      # resume report (tahap 4): bot & grup Telegram yang sama dengan alert Grafana
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      AGENT_REPORT_TELEGRAM: ${AGENT_REPORT_TELEGRAM:-true}
     volumes:
       - agent-data:/data
     ports:

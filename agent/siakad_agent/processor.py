@@ -1,7 +1,8 @@
-"""Alur penanganan alert (tahap 0-3 dari agent/ALUR.md):
-deduplikasi -> snapshot -> diagnosis -> tindakan (dry-run bawaan) -> catat insiden.
+"""Alur penanganan alert (tahap 0-4 dari agent/ALUR.md):
+deduplikasi -> snapshot -> diagnosis -> tindakan (dry-run bawaan) -> catat insiden -> resume report.
 
-Resume report (tahap 4) dipasang setelah tindakan di `_handle_firing`.
+Resume report dikirim sekali saat insiden dibuka (setelah tindakan) dan sekali saat pulih
+(dengan perbandingan sebelum/sesudah). Kiriman ulang Grafana ('repeat') tidak memicu laporan baru.
 """
 import asyncio
 import logging
@@ -9,6 +10,8 @@ from typing import Callable
 
 from . import actions as actionsmod
 from . import diagnosis as diagmod
+from . import notify
+from . import report as reportmod
 from . import snapshot as snapmod
 from .alerts import AlertEvent
 from .config import Settings, settings
@@ -23,6 +26,7 @@ async def process_events(
     take: Callable[[], dict] = snapmod.take_snapshot,
     execute: Callable = actionsmod.execute,
     cfg: Settings = settings,
+    send: Callable[[str, Settings], dict] | None = None,
 ) -> list[dict]:
     """Proses semua alert dalam satu payload webhook. Satu snapshot dipakai bersama oleh semua insiden baru di payload itu."""
     needs: list[tuple[dict, str]] = []
@@ -67,7 +71,24 @@ async def process_events(
     for inc, phase in needs:
         if phase == "firing":
             await _handle_firing(inc, snap, store, execute, cfg, acted)
+        await send_report(inc, phase, store, cfg, send)
     return [i for i, _ in needs]
+
+
+async def send_report(inc: dict, phase: str, store: IncidentStore, cfg: Settings = settings,
+                      send: Callable[[str, Settings], dict] | None = None) -> dict:
+    """Tahap 4: tulis resume report Markdown lalu kirim versi ringkas ke Telegram.
+    Gagal di sini hanya dicatat: insiden, diagnosis, dan tindakan sudah tersimpan."""
+    send = send or notify.send_telegram  # dicari saat dipanggil, supaya tes bisa menggantinya
+    try:
+        path = store.save_report(inc, phase, reportmod.markdown(inc, phase, cfg))
+        tg = await asyncio.to_thread(send, reportmod.telegram_text(inc, phase, cfg), cfg)
+        store.set_report(inc, phase, path, tg)
+        log.info("  RESUME REPORT (%s): %s | Telegram %s", phase, path.name, tg["detail"])
+        return tg
+    except Exception:
+        log.exception("resume report gagal untuk insiden %s (%s)", inc["id"], phase)
+        return {"sent": False, "detail": "gagal membuat laporan (lihat log agen)"}
 
 
 async def _handle_firing(inc: dict, snap: dict, store: IncidentStore, execute: Callable, cfg: Settings, acted: set):

@@ -106,7 +106,7 @@ SCENARIOS: list[ScenarioInfo] = [
         trigger="Rekap IPK seluruh angkatan dihitung langsung (join + agregasi 2 juta baris) dengan work_mem kecil.",
         symptom="Temp file ke disk, CPU tinggi, query lain ikut melambat.",
         alert="temp_bytes naik atau CPU > 85% selama 2 menit",
-        fix="Laporan dibaca dari materialized view mv_rekap_ipk (di-REFRESH saat FIX ON).",
+        fix="Laporan dibaca dari materialized view mv_rekap_ipk (di-REFRESH saat FIX ON) dengan work_mem 8MB agar sort tidak ke disk.",
         endpoints=("GET /api/laporan/rekap-ipk",),
         defaults={"work_mem": "64kB", "workers": 0},
         param_help={
@@ -590,7 +590,9 @@ class ScenarioManager:
 
     def report_mode(self) -> dict:
         if self.enabled("heavy_report") and self.fixed("heavy_report"):
-            return {"source": "mv", "work_mem": None}
+            # 8MB cukup agar ranking 50 ribu baris di-sort di memori (4,8 MB); dengan 4MB bawaan
+            # sort tumpah ke disk ±2,6 MB per panggilan sehingga temp_bytes tetap naik dan alert tidak pulih.
+            return {"source": "mv", "work_mem": "8MB"}
         if self.active("heavy_report"):
             return {"source": "live", "work_mem": self.p("heavy_report", "work_mem")}
         return {"source": "live", "work_mem": None}

@@ -20,7 +20,7 @@ flowchart TD
     J --> M["Catat log aksi"]
     K --> M
     L --> M
-    M --> N["TAHAP 4 - Resume report<br/>Telegram + file Markdown/PDF"]
+    M --> N["TAHAP 4 - Resume report<br/>Telegram + file Markdown"]
 
     C -->|"resolved"| O["Snapshot sesudah pulih,<br/>tutup insiden"]
     O --> P["Resume report akhir:<br/>kondisi sebelum vs sesudah"]
@@ -30,11 +30,11 @@ flowchart TD
 
     classDef done fill:#d4edda,stroke:#2e7d32,color:#000;
     classDef todo fill:#fff3cd,stroke:#b58900,color:#000;
-    class A,B,C,D,E,F,G,H,I,J,K,L,M,O done;
-    class N,P,Q,R todo;
+    class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P done;
+    class Q,R todo;
 ```
 
-Hijau = sudah ada; kuning = tahap berikutnya (resume report dan laporan harian).
+Hijau = sudah ada; kuning = tahap berikutnya (laporan harian).
 
 ## Tahap dan status
 
@@ -44,7 +44,7 @@ Hijau = sudah ada; kuning = tahap berikutnya (resume report dan laporan harian).
 | 1 | Snapshot: sesi per state, sesi aktif, antrean lock + root blocker, `pg_locks`, query teratas, dead tuple, setting | selesai |
 | 2 | Diagnosis per `category` (10 kategori alert Tim B), termasuk `EXPLAIN` untuk slow query | selesai |
 | 3 | Tindakan aman: dry-run bawaan, kebijakan per aplikasi, verifikasi ulang, log audit | selesai (`lock`, `connection`, `transaction`; kategori lain hanya rekomendasi) |
-| 4 | Resume report ke Telegram + Markdown/PDF | berikutnya |
+| 4 | Resume report ke Telegram + file Markdown: saat insiden dibuka dan saat pulih (sebelum vs sesudah) | selesai |
 | 5 | Laporan harian terjadwal | berikutnya |
 
 ## Diagnosis dan tindakan per kategori
@@ -91,4 +91,4 @@ Ambang (environment, bawaan): `AGENT_LOCK_ROOT_MIN_AGE_S=30`, `AGENT_CONN_IDLE_M
 - **Persetujuan tim** atas tabel kebijakan dan ambang di atas (terutama: apakah `terminate` pada `siakad-job-rekonsiliasi-N` boleh otomatis saat demo).
 - **`VACUUM`** di PostgreSQL 16 hanya boleh dijalankan pemilik tabel (`siakad`). Role `agent` belum bisa; opsinya memberi agen akses lewat role pemilik atau fungsi `SECURITY DEFINER`.
 - **Log deadlock**: usul membaca file log lewat volume `pgdata` yang di-mount read-only ke container agen (lebih sempit daripada hak `pg_read_server_files`).
-- **Resume report**: format akhir (Markdown dan/atau PDF) dan isi pesan Telegram.
+- **Resume report**: kini Markdown + pesan Telegram teks polos (lihat AGENT.md). PDF belum dibuat; bila diperlukan, Markdown bisa dikonversi.

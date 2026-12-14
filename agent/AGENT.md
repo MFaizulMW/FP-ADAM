@@ -5,9 +5,11 @@ Alur lengkap, kebijakan, dan rencana tahap ada di [ALUR.md](ALUR.md). Agen ini p
 1. menerima alert Grafana di `/webhook`,
 2. mengambil **snapshot** PostgreSQL (sesi, lock, query teratas, tabel),
 3. membuat **diagnosis** untuk 10 kategori alert (lock, connection, transaction, slow_query, temp_file, resource, bloat, deadlock, cache, availability), termasuk `EXPLAIN` untuk slow query,
-4. melakukan **tindakan aman** (cancel/terminate sesi) atau, secara bawaan, hanya **mencatat rencananya** (dry-run).
+4. melakukan **tindakan aman** (cancel/terminate sesi) atau, secara bawaan, hanya **mencatat rencananya** (dry-run),
+5. mengirim **resume report** ke grup Telegram (ringkasan, akar masalah, tindakan, rekomendasi) dan menyimpannya sebagai Markdown,
+   sekali saat insiden dibuka dan sekali saat pulih (dengan perbandingan kondisi sebelum vs sesudah).
 
-Resume report ke Telegram dan laporan harian belum ada.
+Laporan harian terjadwal belum ada.
 
 ```
 agent/
@@ -20,6 +22,8 @@ agent/
 │   ├── plans.py       pengurai keluaran EXPLAIN
 │   ├── policy.py      kebijakan: sesi mana yang boleh dihentikan
 │   ├── actions.py     eksekusi dengan verifikasi ulang, dry-run, log audit
+│   ├── report.py      resume report: teks Telegram + Markdown (firing & resolved)
+│   ├── notify.py      kirim ke Telegram Bot API (tanpa dependensi tambahan)
 │   ├── store.py       insiden sebagai file JSON (volume agent-data)
 │   └── config.py      pengaturan dari environment
 ├── samples/           contoh payload Grafana
@@ -117,6 +121,35 @@ bahwa sesinya masih sama. Sesi `siakad-api`, `siakad-chaos-admin`, dan `siakad-p
 
 Ambang dapat diubah lewat environment (bawaan): `AGENT_LOCK_ROOT_MIN_AGE_S=30`, `AGENT_CONN_IDLE_MIN_AGE_S=20`, `AGENT_TX_MAX_AGE_S=60`, `AGENT_MAX_ACTIONS=100`.
 
+## Resume report ke Telegram
+
+Agen memakai **bot dan grup yang sama** dengan alert Grafana (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` di `.env`).
+Grafana mengirim notifikasi singkat "alert menyala"; agen menyusul dengan resume: akar masalah, bukti, tindakan, rekomendasi.
+
+| Kapan | Isi pesan |
+|---|---|
+| insiden baru (setelah diagnosis & tindakan) | 🔴 RESUME INSIDEN: skenario, nilai alert, akar masalah + keyakinan, ≤ 5 bukti, tindakan agen (dry-run/eksekusi), ≤ 3 rekomendasi, kondisi DB saat alert |
+| alert pulih | ✅ PULIH: durasi insiden, akar masalah, metrik **sebelum → sesudah** (yang berubah saja), tindak lanjut permanen |
+| kiriman ulang Grafana (repeat) | tidak ada pesan baru |
+
+Laporan lengkap (semua bukti, semua tindakan, tabel sebelum/sesudah, query terlambat) disimpan sebagai Markdown di volume `agent-data`
+(`/data/reports/<id>-firing.md`, `<id>-resolved.md`).
+
+```bash
+# 1. isi TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID di .env (lihat .env.example), lalu:
+docker compose up -d agent                                       # buat ulang container agar env terbaca
+curl localhost:8080/health                                       # "telegram_report": true
+curl -X POST localhost:8080/debug/telegram-test                  # pesan uji muncul di grup
+
+curl localhost:8080/incidents                                    # kolom "reports": {"firing": true, ...}
+curl localhost:8080/incidents/<id>/report                        # Markdown lengkap
+curl -X POST localhost:8080/incidents/<id>/report/send           # kirim ulang ke grup
+```
+
+Pesan dikirim sebagai teks polos (karakter di query SQL tidak merusak format) dan dipotong pada 4.096 karakter (batas Telegram).
+Gagal kirim (token salah, bot dikeluarkan dari grup, jaringan) hanya dicatat di log dan di `reports.<fase>.telegram.detail`;
+insiden, diagnosis, dan tindakan tetap berjalan. Token tidak pernah ditulis ke log. Matikan sementara dengan `AGENT_REPORT_TELEGRAM=false`.
+
 ## Tes otomatis
 
 ```bash
@@ -125,6 +158,8 @@ pip install -r requirements-dev.txt
 pytest                                                                 # tes tanpa database
 AGENT_TEST_DSN=postgresql://agent:agent@localhost:5432/siakad pytest  # + tes terhadap PostgreSQL nyata
 ```
+
+Tes tidak pernah mengirim pesan sungguhan ke Telegram (`tests/conftest.py` mengganti pengirimnya), walau `.env` berisi token.
 
 Tes database membuat sesi korban berlabel `siakad-*` dan tabel sementara (`agent_test_lock`, `agent_test_big`, `agent_test_bloat`) lalu menghapusnya; jalankan saat tidak ada skenario aktif.
 Tes slow query memanggil `pg_stat_statements_reset()` sehingga hanya jalan bila `AGENT_TEST_RESET_STATS=1` diberikan (statistik query Anda ikut ter-reset).

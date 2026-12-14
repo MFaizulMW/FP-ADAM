@@ -284,7 +284,8 @@ def summarize(snap: dict) -> list[str]:
         )
     for q in snap.get("top_queries_total", [])[:3]:
         lines.append(f"  top query total={q['total_ms']}ms mean={q['mean_ms']}ms calls={q['calls']} | {(q['query'] or '').replace(chr(10), ' ')[:80]}")
-    dead = [t for t in snap.get("table_stats", []) if (t.get("dead_pct") or 0) > 5]
+    dead = [t for t in snap.get("table_stats", []) if (t.get("dead_pct") or 0) > 5
+            and (t.get("n_live_tup") or 0) + (t.get("n_dead_tup") or 0) >= 10_000]  # abaikan tabel kecil
     for t in dead[:2]:
         lines.append(f"  dead tuple {t['table_name']}: {t['dead_pct']}% ({t['n_dead_tup']} baris)")
     if snap.get("section_errors"):

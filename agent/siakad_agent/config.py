@@ -25,5 +25,14 @@ class Settings:
     # batas jumlah tindakan per insiden (pengaman bila terjadi salah deteksi massal)
     max_actions: int = field(default_factory=lambda: int(os.environ.get("AGENT_MAX_ACTIONS", "100")))
 
+    # ---- resume report (tahap 4) ----
+    # bot & grup Telegram yang sama dengan contact point Grafana
+    telegram_bot_token: str = field(default_factory=lambda: os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+    telegram_chat_id: str = field(default_factory=lambda: os.environ.get("TELEGRAM_CHAT_ID", ""))
+    report_telegram: bool = field(default_factory=lambda: os.environ.get("AGENT_REPORT_TELEGRAM", "true").strip().lower() not in ("false", "0", "no", "off"))
+    telegram_timeout_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_TELEGRAM_TIMEOUT_S", "10")))
+    # alamat agen yang dicantumkan di laporan (untuk membuka detail insiden)
+    public_url: str = field(default_factory=lambda: os.environ.get("AGENT_PUBLIC_URL", "http://localhost:8080"))
+
 
 settings = Settings()

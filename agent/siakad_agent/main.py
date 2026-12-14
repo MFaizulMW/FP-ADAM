@@ -3,14 +3,16 @@ import asyncio
 import logging
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from . import actions as actionsmod
 from . import diagnosis as diagmod
+from . import notify
+from . import report as reportmod
 from . import snapshot as snapmod
 from .alerts import parse_payload
 from .config import settings
-from .processor import process_events
+from .processor import process_events, send_report
 from .store import IncidentStore, to_plain
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -29,7 +31,9 @@ async def _safe_process(events):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "incidents": len(store.incidents), "dry_run": settings.dry_run}
+    tg_ok, tg_why = notify.telegram_status(settings)
+    return {"status": "ok", "incidents": len(store.incidents), "dry_run": settings.dry_run,
+            "telegram_report": tg_ok, "telegram_detail": tg_why}
 
 
 @app.get("/health/db", summary="Cek login role agent & hak aksesnya")
@@ -63,6 +67,40 @@ async def incident(incident_id: str):
     if not inc:
         raise HTTPException(404, "insiden tidak ditemukan")
     return inc
+
+
+def _get_incident(incident_id: str) -> dict:
+    inc = store.incidents.get(incident_id)
+    if not inc:
+        raise HTTPException(404, "insiden tidak ditemukan")
+    return inc
+
+
+@app.get("/incidents/{incident_id}/report", response_class=PlainTextResponse,
+         summary="Resume report Markdown (fase terakhir; ?phase=firing|resolved untuk memilih)")
+async def incident_report(incident_id: str, phase: str | None = None):
+    inc = _get_incident(incident_id)
+    phase = phase or ("resolved" if inc["status"] == "resolved" else "firing")
+    if phase not in ("firing", "resolved"):
+        raise HTTPException(400, "phase harus firing atau resolved")
+    if phase == "resolved" and inc["status"] != "resolved":
+        raise HTTPException(409, "insiden belum pulih; laporan resolved belum ada (pakai phase=firing)")
+    return PlainTextResponse(reportmod.markdown(inc, phase, settings), media_type="text/markdown; charset=utf-8")
+
+
+@app.post("/incidents/{incident_id}/report/send", summary="Kirim ulang resume report insiden ke Telegram")
+async def incident_report_send(incident_id: str, phase: str | None = None):
+    inc = _get_incident(incident_id)
+    phase = phase or ("resolved" if inc["status"] == "resolved" else "firing")
+    return await send_report(inc, phase, store, settings)
+
+
+@app.post("/debug/telegram-test", summary="Kirim pesan uji ke grup Telegram (cek token & chat ID)")
+async def telegram_test():
+    text = ("🧪 Uji koneksi agen SIAKAD\n"
+            "Bila pesan ini muncul, resume report insiden akan terkirim ke grup ini.\n"
+            f"Mode tindakan: {'dry-run' if settings.dry_run else 'eksekusi'}")
+    return await asyncio.to_thread(notify.send_telegram, text, settings)
 
 
 @app.post("/debug/snapshot", summary="Ambil snapshot sekarang (uji hak akses & isi snapshot, tidak membuat insiden)")
