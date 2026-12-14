@@ -1,0 +1,61 @@
+{
+  "receiver": "agent-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "TempFilesHigh",
+        "category": "temp_file",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "heavy_report",
+        "server": "db:5432",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "temp file 1,8 GB dalam 2 menit",
+        "description": "temp file 1,8 GB dalam 2 menit"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "aa11bb22cc33dd44",
+      "values": {
+        "A": 19,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    },
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "CpuHigh",
+        "category": "resource",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "heavy_report",
+        "server": "db:5432",
+        "severity": "warning"
+      },
+      "annotations": {
+        "summary": "CPU host 91% (ambang 85%)",
+        "description": "CPU host 91% (ambang 85%)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "fingerprint": "ee55ff66aa77bb88",
+      "values": {
+        "A": 19,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "TempFilesHigh",
+    "scenario": "heavy_report"
+  },
+  "title": "[FIRING:2] heavy_report"
+}
