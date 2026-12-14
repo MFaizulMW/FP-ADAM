@@ -1,0 +1,36 @@
+{
+  "receiver": "agent-webhook",
+  "status": "resolved",
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": {
+        "alertname": "LockWaitsHigh",
+        "category": "lock",
+        "grafana_folder": "SIAKAD",
+        "instance": "siakad-db",
+        "job": "postgres",
+        "scenario": "krs_war",
+        "server": "db:5432",
+        "severity": "critical"
+      },
+      "annotations": {
+        "description": "19 sesi antre lock selama 1 menit. Cari pemegang lock (root blocker).",
+        "summary": "19 sesi menunggu lock (ambang 5)"
+      },
+      "startsAt": "2026-12-13T05:42:50Z",
+      "endsAt": "2026-12-13T05:49:50Z",
+      "fingerprint": "sample-lock-0001",
+      "values": {
+        "A": 19,
+        "C": 1
+      },
+      "generatorURL": "http://localhost:3000/alerting/grafana/siakad-lockwaitshigh/view?orgId=1"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "LockWaitsHigh",
+    "scenario": "krs_war"
+  },
+  "title": "[RESOLVED] LockWaitsHigh krs_war (lock SIAKAD siakad-db postgres db:5432 critical)"
+}

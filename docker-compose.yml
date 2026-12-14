@@ -14,12 +14,16 @@ services:
       POSTGRES_DB: siakad
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-siakad}
       MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:-monitor}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:-agent}
       SEED_N_MAHASISWA: ${SEED_N_MAHASISWA:-50000}
     command:
       - postgres
       # --- kapasitas ---
       - -c
       - max_connections=100
+      # 2 slot cadangan untuk role dengan pg_use_reserved_connections (agen). Koneksi aplikasi maks. 95.
+      - -c
+      - reserved_connections=2
       - -c
       - shared_buffers=256MB
       - -c
@@ -187,7 +191,31 @@ services:
       - prometheus
     restart: unless-stopped
 
+  # ---------- Pilar 4: Agen follow-up ----------
+  agent:
+    build: ./agent
+    container_name: siakad-agent
+    environment:
+      # role `agent` dibuat oleh db/init/03_agent_role.sh
+      AGENT_DB_DSN: postgresql://agent:${AGENT_DB_PASSWORD:-agent}@db:5432/siakad
+      AGENT_DATA_DIR: /data
+    volumes:
+      - agent-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"   # hanya untuk uji manual; Grafana menjangkau agent:8080 lewat network compose
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
 volumes:
   pgdata:
   prometheus-data:
   grafana-data:
+  agent-data:
