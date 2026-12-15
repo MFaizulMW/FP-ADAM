@@ -38,6 +38,7 @@ docker compose ps                            # semua healthy
 
 # role database untuk agen: hanya perlu bila volume DB dibuat sebelum 03_agent_role.sh ada
 MSYS_NO_PATHCONV=1 docker compose exec db bash /docker-entrypoint-initdb.d/03_agent_role.sh
+MSYS_NO_PATHCONV=1 docker compose exec db bash /docker-entrypoint-initdb.d/04_agent_reader_role.sh
 ```
 
 ### 4. Cek satu per satu
@@ -170,6 +171,6 @@ python run.py run s3 --mode before    &&  python run.py run s3 --mode after
 | `chat not found` / `Forbidden` | chat ID salah (harus `-100…`) atau bot belum masuk / dikeluarkan dari grup. |
 | Alert tidak menyala di S1/S2/S3 | beban kurang: naikkan `workers`, atau pakai JMeter. Alert butuh kondisi bertahan selama `for`. |
 | Alert deadlock lama pulih | normal: jendela `increase[5m]`. |
-| `/health/db` gagal login | role `agent` belum ada; jalankan `03_agent_role.sh` (bagian A.3). |
+| `/health/db` gagal login | role `agent` belum ada; jalankan `03_agent_role.sh` dan `04_agent_reader_role.sh` (bagian A.3). |
 | Pesan berulang tiap 1 jam | `repeat_interval: 1h`. Agen tidak mengirim resume untuk repeat. |
 | Demo berikutnya kacau | `POST /admin/reset` dan `POST /admin/stats/reset`, tunggu semua rule *Normal*. |

@@ -186,20 +186,17 @@ yang tidak realistis dan bisa mengacaukan hasil pengukuran.
 ## E. Agen (pilar 4)
 
 **E1. Agennya dibuat dengan apa? Apakah AI?**
-Agen adalah program Python (FastAPI) dengan dua lapis. Lapis pertama berbasis aturan: membaca tabel sistem PostgreSQL,
-mencocokkan gejala dengan 10 kategori diagnosis, dan menentukan tindakan aman. Lapis kedua adalah LLM (Claude, model `claude-opus-5-5`)
-yang membaca snapshot yang sama lalu menulis analisis akar masalah, bukti, rekomendasi, dan penilaian atas tindakan agen.
+Agen adalah program Python (FastAPI). Akar masalah dicari oleh LLM (Claude, model `claude-opus-5-5`): ia memeriksa database
+sendiri lewat alat baca, lalu menulis analisis, bukti, rekomendasi, dan usulan tindakan. Deteksi tetap berbasis ambang di Grafana.
 Resume dikirim lewat Telegram Bot API, maksimal 1.800 karakter.
 
-**E2. Kalau ada LLM, kenapa tindakannya tetap berbasis aturan?**
-LLM bisa keliru, sedangkan memutus sesi di database tidak bisa dibatalkan. Karena itu LLM hanya menganalisis dan tidak diberi alat apa pun:
-usulan cancel/terminate tetap dari aturan dan disaring policy (aplikasi yang dilindungi, verifikasi ulang, dry-run).
-Kalau LLM gagal (tanpa internet, tanpa kunci API, timeout), agen otomatis memakai diagnosis berbasis aturan.
-Laporan Markdown menyimpan keduanya sebagai pembanding. Satu analisis butuh ±10–20 detik dan ±$0,1.
-Mode diatur lewat `AGENT_ANALYSIS` (`auto`, `llm`, atau `rule`).
+**E2. Kalau LLM yang mendiagnosis, apa yang mencegah tindakan keliru?**
+LLM bisa keliru, sedangkan memutus sesi di database tidak bisa dibatalkan. Karena itu koneksi alat LLM hanya baca, dan usulan
+cancel/terminate disaring policy (aplikasi yang dilindungi, umur minimum, verifikasi ulang, dry-run).
+Kalau LLM gagal (tanpa internet, tanpa kunci API, timeout), insiden ditandai "Diagnosis gagal" dan tidak ada tindakan.
 
 **E3. Bagaimana agen tahu ada masalah?**
-Grafana mengirim alert ke webhook agen (`http://agent:8080/webhook`). Label `scenario` dan `category` pada alert menentukan jenis diagnosis yang dijalankan.
+Grafana mengirim alert ke webhook agen (`http://agent:8080/webhook`). Hanya gejalanya (nama alert, ringkasan, nilai) yang diteruskan ke LLM.
 
 **E4. Apa yang diperiksa agen?**
 `pg_stat_activity` (sesi dan statusnya), `pg_locks` (siapa menunggu siapa, root blocker), `pg_stat_statements` (query terlambat),
@@ -313,7 +310,7 @@ Arsitekturnya bisa dipakai, tapi beberapa hal perlu disesuaikan: password dan to
 sudah hanya terbuka di localhost, alert perlu dikalibrasi dengan data produksi, dan agen sebaiknya dimulai dalam mode dry-run.
 
 **G6. Apa kelemahan project ini?**
-Jujur saja: test plan JMeter baru untuk 3 skenario, tindakan agen berbasis aturan sehingga hanya menangani pola yang sudah ditulis (analisis LLM butuh internet dan berbayar),
+Jujur saja: test plan JMeter baru untuk 3 skenario, diagnosis bergantung pada API LLM (butuh internet, berbayar, dan hasilnya bisa berbeda tiap kali),
 dan semuanya berjalan di satu mesin (database, aplikasi, dan load generator berbagi CPU), sehingga angka absolutnya dipengaruhi laptop.
 
 **G7. Kenapa alert dikirim dua kali ke Telegram (dari Grafana dan agen)?**

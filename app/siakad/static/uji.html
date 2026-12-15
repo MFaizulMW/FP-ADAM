@@ -253,7 +253,7 @@ function render() {
       S.err.agent || (ag ? (ag.dry_run ? 'hanya merencanakan tindakan' : 'benar-benar memutus sesi') : ''), S.err.agent ? 'bad' : 'ok'],
     ['Telegram (agen)', S.err.agent ? '–' : (ag && ag.telegram_report ? 'aktif' : 'nonaktif'), ag ? ag.telegram_detail : '',
       ag && ag.telegram_report ? 'ok' : 'warn'],
-    ['Analisis agen', S.err.agent ? '–' : (ag && ag.analysis ? (ag.analysis.startsWith('llm') ? 'LLM' : 'rule-based') : '…'),
+    ['Analisis agen', S.err.agent ? '–' : (ag && ag.analysis ? (ag.analysis.startsWith('llm') ? 'LLM' : 'tanpa LLM') : '…'),
       ag && ag.analysis ? ag.analysis : '', ag && ag.analysis && ag.analysis.includes('PERINGATAN') ? 'warn' : 'ok'],
   ];
   $('#tiles').innerHTML = tiles.map(([k, v, s, c]) => `<div class="tile ${c}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
@@ -454,7 +454,7 @@ async function llmTest(id) {
   try {
     const r = await call('POST', '/admin/monitor/llm-test' + (id ? '?incident=' + encodeURIComponent(id) : ''), null, 200000);
     dlgId = r.incident;
-    if (!r.ok) { $('#dlg-body').textContent = `Analisis LLM gagal: ${r.error}\n\nSaat insiden sungguhan, agen otomatis memakai analisis rule-based.`; return; }
+    if (!r.ok) { $('#dlg-body').textContent = `Analisis LLM gagal: ${r.error}\n\nSaat insiden sungguhan, agen menandainya "Diagnosis gagal" tanpa tindakan.`; return; }
     const u = r.llm || {};
     $('#dlg-title').textContent = `Uji analisis LLM — ${r.incident}`;
     $('#dlg-body').textContent =

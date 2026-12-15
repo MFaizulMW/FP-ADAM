@@ -1,10 +1,10 @@
 # Agen follow-up (tim C)
 
-Alur lengkap, kebijakan, dan rencana tahap ada di [ALUR.md](ALUR.md). Agen ini program Python berbasis aturan (tanpa AI/LLM):
+Alur lengkap, kebijakan, dan rencana tahap ada di [ALUR.md](ALUR.md). Agen ini program Python; akar masalah dicari oleh LLM (Claude), tindakan dibatasi kebijakan di kode:
 
 1. menerima alert Grafana di `/webhook`,
 2. mengambil **snapshot** PostgreSQL (sesi, lock, query teratas, tabel),
-3. membuat **diagnosis** untuk 10 kategori alert (lock, connection, transaction, slow_query, temp_file, resource, bloat, deadlock, cache, availability), termasuk `EXPLAIN` untuk slow query,
+3. meminta LLM membuat **diagnosis**: LLM memeriksa database sendiri lewat alat baca (sesi, lock, query teratas, `EXPLAIN`, tabel, index, pengaturan),
 4. melakukan **tindakan aman** (cancel/terminate sesi) atau, secara bawaan, hanya **mencatat rencananya** (dry-run),
 5. mengirim **resume report** ke grup Telegram (ringkasan, akar masalah, tindakan, rekomendasi) dan menyimpannya sebagai Markdown,
    sekali saat insiden dibuka dan sekali saat pulih (dengan perbandingan kondisi sebelum vs sesudah).
@@ -15,11 +15,11 @@ Laporan harian terjadwal belum ada.
 agent/
 ├── siakad_agent/
 │   ├── main.py        FastAPI: /webhook, /incidents, /health, /health/db, /debug/snapshot, /debug/diagnose
+│   ├── llm.py         loop diagnosis LLM
+│   ├── tools.py       alat baca database untuk LLM + penyaring usulan tindakan
 │   ├── alerts.py      membaca payload webhook Grafana
 │   ├── processor.py   alur: deduplikasi -> snapshot -> diagnosis -> tindakan -> catat insiden
 │   ├── snapshot.py    query snapshot
-│   ├── diagnosis.py   diagnosis semua kategori (fungsi murni)
-│   ├── plans.py       pengurai keluaran EXPLAIN
 │   ├── policy.py      kebijakan: sesi mana yang boleh dihentikan
 │   ├── actions.py     eksekusi dengan verifikasi ulang, dry-run, log audit
 │   ├── report.py      resume report: teks Telegram + Markdown (firing & resolved)
@@ -28,9 +28,10 @@ agent/
 │   └── config.py      pengaturan dari environment
 ├── samples/           contoh payload Grafana
 ├── tests/             pytest
-├── ALUR.md            diagram alur, tabel kategori, aturan keselamatan
+├── ALUR.md            diagram alur, alat LLM, aturan keselamatan
 └── Dockerfile
-db/init/03_agent_role.sh   membuat role `agent` di PostgreSQL
+db/init/03_agent_role.sh          role `agent` (snapshot + tindakan)
+db/init/04_agent_reader_role.sh   role `agent_reader` (baca saja, dipakai alat LLM)
 ```
 
 ## Perubahan di luar folder `agent/`
@@ -50,6 +51,7 @@ Dari root repo. Di **Git Bash** awali perintah `docker compose exec` yang memaka
 ```bash
 docker compose up -d db
 MSYS_NO_PATHCONV=1 docker compose exec db bash /docker-entrypoint-initdb.d/03_agent_role.sh   # sekali saja
+MSYS_NO_PATHCONV=1 docker compose exec db bash /docker-entrypoint-initdb.d/04_agent_reader_role.sh   # sekali saja
 docker compose up -d --build agent
 curl http://localhost:8080/health/db       # "ok": true, semua hak true
 curl http://localhost:8080/health          # "dry_run": true
@@ -68,8 +70,8 @@ Contoh lain: `connection_firing.json`, `transaction_firing.json`, `slow_query_fi
 Setelah selesai, tutup insidennya dengan `lock_waits_resolved.json` (pasangan `firing`/`resolved` dikenali lewat fingerprint `sample-lock-0001`).
 Fingerprint contoh sengaja berbeda dari alert asli Grafana supaya tidak saling mengganggu.
 
-Payload contoh hanya membawa kategori; **diagnosisnya dihitung dari kondisi database saat itu**. Tanpa masalah yang sedang terjadi hasilnya
-"Tidak ada antrean lock / transaksi melewati ambang". Untuk melihat diagnosis sungguhan, picu skenario (Uji 2).
+**Diagnosisnya dibuat LLM dari kondisi database saat itu**, jadi tanpa masalah yang sedang terjadi hasilnya "tidak ada masalah aktif".
+Untuk melihat diagnosis sungguhan, picu skenario (Uji 2).
 
 ## Uji 2: skenario sungguhan
 
@@ -81,25 +83,16 @@ curl -X POST localhost:8000/admin/scenario/long_transaction/on -H "$T"      # sk
 curl -X POST localhost:8000/admin/scenario/long_transaction/off -H "$T"     # matikan di akhir
 ```
 
-Yang diharapkan (alert muncul setelah ±1 menit):
+Yang diharapkan (alert muncul setelah ±1 menit). Diagnosis ditulis LLM, jadi kalimatnya berbeda tiap kali; tindakan hanya
+wajar pada skenario 3 (`siakad-api-leaky`) dan 5 (`siakad-job-rekonsiliasi-N`).
 
-| Skenario | Alert | Diagnosis agen | Tindakan |
-|---|---|---|---|
-| 5 `long_transaction` | LongTransaction | transaksi panjang oleh `siakad-job-rekonsiliasi-N`, mengunci `pembayaran`, menahan sesi lain | `terminate` job (dry-run: "AKAN") |
-| 3 `connection_exhaustion` | ConnectionsHigh | kebocoran koneksi: banyak `idle in transaction` dari `siakad-api-leaky` | `terminate` sesi bocor yang diam ≥ 20 dtk |
-| 2 `krs_war` | LockWaitsHigh | **kontensi lock** pada tabel `kelas`; pemegang lock berganti-ganti | **tidak ada** (menghentikan pemegang tidak mengurangi antrean); saran: UPDATE atomik |
-| 1 `missing_index` | QueryLatencyHigh | Seq Scan pada `mahasiswa`/`krs`/`nilai`, kolom filter tanpa index | tidak ada; saran `CREATE INDEX CONCURRENTLY ...` |
-| 4 `heavy_report` | TempFilesHigh, CpuHigh | query rekap IPK menulis temp file besar ke disk (melebihi `work_mem`) | tidak ada; saran materialized view |
-| 6 `deadlock` | DeadlockDetected | pola `FOR UPDATE ... ANY` pada `kelas` | tidak ada; saran urutan kunci konsisten |
-| 7 `table_bloat` | DeadTupleRatioHigh | tabel `nilai`, autovacuum dimatikan, UPDATE massal | tidak ada; saran `RESET (autovacuum_enabled)` + `VACUUM (ANALYZE)` |
-
-Hanya skenario 3 dan 5 yang berujung tindakan (menghentikan sesi). Pada skenario 2 *memang tidak ada tindakan*: agen sengaja membedakan antrean akibat kontensi dari sesi yang macet. Skenario 1, 4, 6, 7 berujung rekomendasi.
+Semua skenario sekaligus: `python scripts/uji_skenario.py`.
 
 Tanpa menunggu alert, kondisi **saat ini** bisa dianalisis kapan saja (selalu dry-run, tidak membuat insiden):
 
 ```bash
-curl -X POST "http://localhost:8080/debug/diagnose"                    # ketiga kategori
-curl -X POST "http://localhost:8080/debug/diagnose?category=lock"
+curl -X POST "http://localhost:8080/debug/diagnose"
+curl -X POST "http://localhost:8080/debug/diagnose?keluhan=KRS%20lambat"
 ```
 
 Hasil lengkap insiden: `curl http://localhost:8080/incidents` dan `/incidents/<id>` (snapshot, diagnosis, tindakan).
@@ -150,29 +143,29 @@ Pesan dikirim sebagai teks polos (karakter di query SQL tidak merusak format), m
 Gagal kirim (token salah, bot dikeluarkan dari grup, jaringan) hanya dicatat di log dan di `reports.<fase>.telegram.detail`;
 insiden, diagnosis, dan tindakan tetap berjalan. Token tidak pernah ditulis ke log. Matikan sementara dengan `AGENT_REPORT_TELEGRAM=false`.
 
-## Analisis oleh LLM (Claude)
+## Diagnosis oleh LLM (Claude)
 
-Setelah diagnosis aturan dan tindakan selesai, agen mengirim alert + snapshot (diringkas, maks 25 baris per bagian)
-+ hasil aturan + tindakan ke Claude (`claude-opus-5-5`). Claude menjawab dalam JSON: judul, akar masalah, keyakinan, bukti,
-rekomendasi, dan penilaian tindakan. Isian itu menggantikan teks diagnosis di resume; hasil aturan disimpan di
-`diagnosis.rule_based` dan tampil sebagai pembanding di laporan Markdown.
+LLM hanya menerima gejala alert (nama, severity, ringkasan, nilai). Label `scenario`/`category` tidak dikirim dan tabel `chaos_*`
+disembunyikan, supaya LLM tidak diberi kunci jawaban. Ia lalu memanggil alat di [tools.py](siakad_agent/tools.py) sampai cukup yakin,
+dan menjawab dalam JSON: judul, akar masalah, keyakinan, bukti, rekomendasi, dan usulan tindakan.
 
 | Variabel | Bawaan | Arti |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | kosong | kunci Claude API; jangan di-commit |
-| `AGENT_ANALYSIS` | `auto` | `auto` = LLM bila kunci ada; `llm` = selalu coba LLM; `rule` = tanpa LLM |
+| `AGENT_ANALYSIS` | `auto` | `off` = tanpa LLM (tidak ada diagnosis dan tidak ada tindakan) |
 | `AGENT_LLM_MODEL` | `claude-opus-5-5` | model |
 | `AGENT_LLM_EFFORT` | `medium` | kedalaman berpikir (`low`/`medium`/`high`) |
-| `AGENT_LLM_TIMEOUT_S` | `60` | batas waktu per percobaan (SDK mengulang otomatis 2x) |
+| `AGENT_LLM_TIMEOUT_S` | `60` | batas waktu per panggilan API |
+| `AGENT_LLM_DEADLINE_S` | `90` | batas waktu satu diagnosis |
+| `AGENT_LLM_MAX_TOOL_CALLS` | `8` | batas panggilan alat per diagnosis |
 
 Aturan keamanan:
-- LLM **tidak diberi alat** dan tidak bisa memicu cancel/terminate. Tindakan tetap dari aturan + policy.
-- Bila LLM gagal (kunci kosong/salah, jaringan, timeout, penolakan, JSON rusak), resume memakai diagnosis aturan dan menyebut
-  `analisis: rule-based (LLM gagal: ...)`.
+- Alat tidak menerima SQL dari LLM, dan koneksinya memakai role `agent_reader` (baca saja, tidak bisa menghentikan sesi).
+- Usulan cancel/terminate diperiksa [policy.py](siakad_agent/policy.py), umur minimum sesi, lalu diverifikasi ulang sebelum dijalankan.
+- Bila LLM gagal (tanpa kunci, jaringan, timeout, penolakan, JSON rusak), insiden ditandai **Diagnosis gagal** tanpa tindakan.
+  Tidak ada diagnosis cadangan.
+- Literal di teks query disamarkan sebelum dikirim. Nama tabel, nama aplikasi, dan angka statistik tetap terkirim; di produksi perlu persetujuan.
 - Kunci dibaca SDK dari environment dan tidak pernah ditulis ke log. Tes memblokir panggilan API sungguhan.
-- Teks query (bisa berisi nilai seperti NIM) ikut terkirim ke Claude API. Untuk data dummy ini aman; di produksi perlu persetujuan.
-
-Satu analisis: ±10–20 detik, ±18 ribu token masuk dan ±1,5 ribu keluar (±$0,1 dengan `claude-opus-5-5`).
 
 ## Tes otomatis
 
@@ -185,14 +178,18 @@ AGENT_TEST_DSN=postgresql://agent:agent@localhost:5432/siakad pytest  # + tes te
 
 Tes tidak pernah mengirim pesan sungguhan ke Telegram (`tests/conftest.py` mengganti pengirimnya), walau `.env` berisi token.
 
-Tes database membuat sesi korban berlabel `siakad-*` dan tabel sementara (`agent_test_lock`, `agent_test_big`, `agent_test_bloat`) lalu menghapusnya; jalankan saat tidak ada skenario aktif.
-Tes slow query memanggil `pg_stat_statements_reset()` sehingga hanya jalan bila `AGENT_TEST_RESET_STATS=1` diberikan (statistik query Anda ikut ter-reset).
-
+Tes database membuat sesi korban berlabel `siakad-*` dan tabel sementara (`agent_test_lock`) lalu menghapusnya; jalankan saat tidak ada skenario aktif.
 ## Status verifikasi
 
-Sudah diuji terhadap PostgreSQL 16 nyata: snapshot, lock bersama antrean, transaksi `idle in transaction`, koneksi penuh 95/100,
-dry-run (tidak ada sesi yang berubah), eksekusi nyata (hanya sesi yang diizinkan terputus; `siakad-chaos-admin` dan `siakad-api` tetap hidup),
-kontensi lock yang dikenali tanpa tindakan, `EXPLAIN` yang menemukan Seq Scan dan index yang hilang pada tabel 60 ribu baris, serta bloat dengan autovacuum dimatikan.
+Diuji di Docker (PostgreSQL 16, alert sungguhan dari Grafana, `claude-opus-5-5`, dry-run):
 
-**Belum diuji:** build image Docker, perubahan `docker-compose.yml`, alert sungguhan dari Grafana, dan perilaku pada skenario penuh di Docker Anda
-(angka ambang mungkin perlu disesuaikan setelah dicoba). Langkah "Menjalankan" dan "Uji 2" adalah verifikasinya.
+- 65 tes otomatis lolos, termasuk yang memakai database nyata.
+- `scripts/uji_skenario.py`: ketujuh skenario sampai alert, diagnosis, resume Telegram, dan pulih.
+- Satu diagnosis 10–20 detik, rata-rata ±20 ribu token masuk dan ±1 ribu keluar (±$0,1).
+
+Perilaku yang perlu diketahui:
+
+- Pada skenario 5 LLM **tidak mengusulkan tindakan** selama belum ada sesi yang terblokir.
+- Pada skenario 2 LLM pernah mengusulkan `terminate` pada sesi `siakad-api`; ditolak policy.
+
+**Belum diuji:** eksekusi nyata (`AGENT_DRY_RUN=false`) lewat alur alert.

@@ -66,7 +66,7 @@ Sebuah aplikasi transaksi mulai lambat dan sebagian request timeout. Repo ini me
 | `node-exporter` | Prometheus node_exporter | – | CPU, memori, disk host Docker |
 | `prometheus` | Prometheus 3 | 127.0.0.1:9090 | penyimpanan time series |
 | `grafana` | Grafana 12 | 127.0.0.1:3000 | dashboard, alert rule, contact point Telegram dan webhook agen |
-| `agent` | Python FastAPI + Claude API | 127.0.0.1:8080 | penerima alert: diagnosis aturan + analisis LLM, tindakan aman, resume report |
+| `agent` | Python FastAPI + Claude API | 127.0.0.1:8080 | penerima alert: diagnosis oleh LLM, tindakan dibatasi policy, resume report |
 
 Setiap komponen login ke database dengan role sendiri: `siakad` untuk aplikasi, `monitor` (pg_monitor) untuk exporter,
 dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
@@ -83,6 +83,7 @@ dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
 │   │   ├── 01_schema.sql       skema SIAKAD + index
 │   │   ├── 02_seed.sh          pemanggil seed
 │   │   └── 03_agent_role.sh    role agent (dapat dijalankan ulang)
+│   │   └── 04_agent_reader_role.sh  role baca saja untuk alat LLM
 │   └── seed/seed.sql           generator data uji (idempoten)
 ├── app/                        aplikasi SIAKAD
 │   └── siakad/
@@ -109,10 +110,9 @@ dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
 │   │   ├── main.py             endpoint /webhook, /incidents, /health
 │   │   ├── alerts.py           parsing payload Grafana
 │   │   ├── processor.py        alur insiden: dedupe → snapshot → diagnosis → tindakan → resume
-│   │   ├── llm.py              analisis insiden oleh Claude (opsional, fallback ke aturan)
+│   │   ├── llm.py              diagnosis insiden oleh Claude (loop alat)
 │   │   ├── snapshot.py         pengambilan kondisi database
-│   │   ├── diagnosis.py        10 kategori diagnosis berbasis aturan
-│   │   ├── plans.py            pembacaan rencana EXPLAIN
+│   │   ├── tools.py            alat baca database untuk LLM
 │   │   ├── policy.py, actions.py   whitelist tindakan & eksekusi dengan verifikasi ulang
 │   │   ├── report.py, notify.py    resume report (Telegram + Markdown)
 │   │   └── store.py            penyimpanan insiden (volume agent-data)
@@ -135,7 +135,7 @@ docker compose up -d --build --wait
 
 Start pertama menjalankan seed (±3–6 menit). Aplikasi baru start setelah seed selesai (`docker compose logs -f db`).
 Volume database yang dibuat sebelum role agen ada perlu menjalankan sekali:
-`docker compose exec db bash /docker-entrypoint-initdb.d/03_agent_role.sh`.
+`docker compose exec db bash /docker-entrypoint-initdb.d/03_agent_role.sh` dan `.../04_agent_reader_role.sh`.
 
 | Alamat | Isi |
 |---|---|
@@ -220,7 +220,7 @@ cd agent && pytest -q                       # tes agen
   `siakad-tukar-kelas-*`, `siakad-job-update-nilai`). Agen memakainya untuk menemukan pelaku di `pg_stat_activity`
   dan menerapkan whitelist tindakan.
 - **Data uji JMeter** dari `GET /admin/loadtest-data/{jenis}.csv` (`mahasiswa`, `dosen`, `war`, `swap_a`, `swap_b`, `pembayaran`, `search`).
-- **Label alert** `scenario` dan `category` pada setiap rule. Agen memakainya untuk memilih jenis diagnosis.
+- **Label alert** `scenario` dan `category` pada setiap rule. Agen mencantumkannya di laporan; label ini tidak dikirim ke LLM.
 
 ## Operasional
 
