@@ -1,152 +1,146 @@
-"""Tes analisis LLM tanpa jaringan: client Claude diganti tiruan."""
+"""Diagnosis LLM: loop alat, batas, kegagalan, dan alur webhook (tanpa API dan tanpa database)."""
 import asyncio
 import json
-from types import SimpleNamespace
+import pathlib
+from types import SimpleNamespace as NS
 
 import pytest
 
-from siakad_agent import llm, processor
+from siakad_agent import llm, processor, tools
 from siakad_agent import report as reportmod
+from siakad_agent.alerts import parse_payload
 from siakad_agent.config import Settings
 from siakad_agent.store import IncidentStore
 
-RULE_DIAG = {
-    "category": "slow_query", "title": "Seq Scan pada mahasiswa", "cause": "Tidak ada index pada kolom nim.",
-    "confidence": "tinggi", "findings": ["mean 900 ms"], "recommendations": ["CREATE INDEX ..."],
-    "proposed_actions": [{"kind": "cancel", "pid": 7, "allowed": True}],
-}
-LLM_OUT = {
-    "title": "Query cari mahasiswa memindai seluruh tabel",
-    "cause": "Filter WHERE nim = $1 tanpa index memaksa Seq Scan 50.000 baris.",
-    "confidence": "tinggi",
-    "findings": ["mean_ms 912 pada SELECT ... WHERE nim = $1", "EXPLAIN: Seq Scan on mahasiswa"],
-    "recommendations": ["CREATE INDEX CONCURRENTLY idx_mahasiswa_nim ON mahasiswa (nim);"],
-    "action_assessment": "Tidak ada tindakan yang perlu; masalahnya struktural.",
-}
+INC = {"alertname": "ConnectionsHigh", "severity": "critical", "summary": "Koneksi 86%", "values": {"A": 86},
+       "scenario": "connection_exhaustion", "category": "connection", "description": "koneksi bocor"}
+OUT = {"title": "Koneksi bocor", "cause": "Banyak sesi idle in transaction.", "confidence": "tinggi",
+       "findings": ["60 sesi idle"], "recommendations": ["Perbaiki commit"],
+       "actions": [{"kind": "terminate", "pid": None, "application_name": "siakad-api-leaky", "reason": "bocor"}]}
 
 
-class FakeClient:
-    def __init__(self, text=None, stop_reason="end_turn", exc=None):
-        self.calls = []
-        self._text, self._stop, self._exc = text, stop_reason, exc
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+def usage():
+    return NS(input_tokens=10, output_tokens=5, cache_read_input_tokens=2, cache_creation_input_tokens=0)
+
+
+def tool_use(i, name, args=None):
+    return NS(stop_reason="tool_use", model="m", usage=usage(),
+              content=[NS(type="tool_use", id=f"t{i}", name=name, input=args or {})])
+
+
+def final(data=OUT, stop="end_turn"):
+    return NS(stop_reason=stop, model="m", usage=usage(), content=[NS(type="text", text=json.dumps(data))])
+
+
+class Client:
+    def __init__(self, *responses):
+        self.responses, self.requests = list(responses), []
+        self.beta = NS(messages=NS(create=self._create))
 
     def _create(self, **kw):
-        self.calls.append(kw)
-        if self._exc:
-            raise self._exc
-        return SimpleNamespace(
-            stop_reason=self._stop, model=kw["model"],
-            content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=self._text)],
-            usage=SimpleNamespace(input_tokens=1234, output_tokens=321),
-        )
+        self.requests.append({**kw, "messages": list(kw["messages"])})
+        return self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
 
 
-def inc():
-    return {"id": "x", "alertname": "QueryLatencyHigh", "severity": "warning", "scenario": "missing_index",
-            "category": "slow_query", "summary": "p95 > 500ms", "values": {"A": 912}}
+class Box:
+    def __init__(self):
+        self.seen, self.ran = {}, []
+
+    def run(self, name, args):
+        self.ran.append(name)
+        return "[]", False
+
+    def close(self):
+        pass
 
 
-def test_analisis_llm_mengganti_teks_tapi_tindakan_tetap_dari_aturan():
-    fake = FakeClient(json.dumps(LLM_OUT))
-    out = llm.analyze(inc(), {"ok": True}, RULE_DIAG, [], Settings(llm_model="claude-opus-5-5"), client=fake)
-    assert out["title"] == LLM_OUT["title"] and out["engine"] == "llm"
-    assert out["proposed_actions"] == RULE_DIAG["proposed_actions"]       # LLM tidak mengubah usulan tindakan
-    assert out["rule_based"]["title"] == "Seq Scan pada mahasiswa"        # pembanding tersimpan
-    assert out["llm"]["input_tokens"] == 1234
-    kw = fake.calls[0]
-    assert kw["output_config"]["format"]["type"] == "json_schema"
-    assert "tools" not in kw                                               # LLM tidak diberi alat apa pun
-    assert "Seq Scan pada mahasiswa" in kw["messages"][0]["content"]       # hasil aturan ikut dikirim sebagai konteks
+def test_gejala_dikirim_tanpa_kunci_jawaban():
+    prompt = llm.build_prompt(INC)
+    assert "ConnectionsHigh" in prompt and "Koneksi 86%" in prompt
+    for bocor in ("connection_exhaustion", "category", "bocor"):
+        assert bocor not in prompt
 
 
-@pytest.mark.parametrize("fake, pesan", [
-    (FakeClient(exc=ConnectionError("no internet")), "ConnectionError"),
-    (FakeClient(json.dumps(LLM_OUT), stop_reason="refusal"), "refusal"),
-    (FakeClient("{bukan json"), "JSON"),
-    (FakeClient(json.dumps({"title": "x"})), "kurang field"),
+def test_loop_menjalankan_alat_lalu_mengembalikan_diagnosis():
+    client, box = Client(tool_use(1, "sesi_aktif"), final()), Box()
+    d = llm.analyze(INC, box, Settings(), client)
+    assert box.ran == ["sesi_aktif"] and d["tool_calls"] == ["sesi_aktif()"]
+    assert d["engine"] == "llm" and d["title"] == "Koneksi bocor" and d["action_requests"] == OUT["actions"]
+    assert d["llm"]["input_tokens"] == 24 and d["llm"]["output_tokens"] == 10
+    hasil = client.requests[1]["messages"][-1]["content"]
+    assert hasil[0]["tool_use_id"] == "t1" and hasil[0]["is_error"] is False
+
+
+def test_batas_panggilan_alat():
+    client, box = Client(tool_use(1, "pengaturan"), tool_use(2, "pengaturan"), final()), Box()
+    llm.analyze(INC, box, Settings(llm_max_tool_calls=1), client)
+    assert box.ran == ["pengaturan"]
+    assert client.requests[2]["messages"][-1]["content"][0]["is_error"] is True
+
+
+@pytest.mark.parametrize("responses, pesan", [
+    ([tool_use(1, "pengaturan")], "tanpa memberi diagnosis"),
+    ([final(stop="refusal")], "refusal"),
+    ([final(stop="max_tokens")], "max_tokens"),
+    ([final({"title": "x"})], "kurang field"),
 ])
-def test_kegagalan_llm_menjadi_LLMError(fake, pesan):
+def test_kegagalan_menjadi_llm_error(responses, pesan):
     with pytest.raises(llm.LLMError, match=pesan):
-        llm.analyze(inc(), {}, RULE_DIAG, [], Settings(), client=fake)
+        llm.analyze(INC, Box(), Settings(), Client(*responses))
 
 
-def test_snapshot_dipadatkan_sebelum_dikirim():
-    snap = {"idle_in_tx": [{"pid": i, "last_query": "x" * 2000, "backend_start": "t"} for i in range(300)], "ok": True}
-    c = llm.compact_snapshot(snap)["idle_in_tx"]
-    assert c["total_baris"] == 300 and len(c[f"{llm.MAX_ROWS}_baris_pertama"]) == llm.MAX_ROWS
-    row = c[f"{llm.MAX_ROWS}_baris_pertama"][0]
-    assert "backend_start" not in row and len(row["last_query"]) <= llm.MAX_TEXT + 2
+def test_batas_waktu():
+    with pytest.raises(llm.LLMError, match="batas waktu"):
+        llm.analyze(INC, Box(), Settings(llm_deadline_s=0), Client(final()))
 
 
-@pytest.mark.parametrize("mode, key, expect", [
-    ("auto", True, True), ("auto", False, False), ("rule", True, False), ("llm", False, True)])
-def test_mode_analisis(mode, key, expect):
-    assert Settings(analysis_mode=mode, has_llm_key=key).use_llm is expect
-
-
-SNAP = {"ok": True, "error": None, "section_errors": {}, "duration_s": 0.1,
-        "database": [{"max_connections": 100, "client_connections": 20}], "top_queries_mean": [], "explain": []}
-
-
-def _run(tmp_path, monkeypatch, analyze):
-    from siakad_agent.alerts import parse_payload
-    import pathlib
-    store = IncidentStore(tmp_path)
+def _run(tmp_path, monkeypatch, analyze, **cfg):
     monkeypatch.setattr(llm, "analyze", analyze)
-    payload = json.loads((pathlib.Path(__file__).resolve().parent.parent / "samples" / "slow_query_firing.json").read_text())
-    cfg = Settings(analysis_mode="llm", data_dir=tmp_path)
-    sent = []
-    asyncio.run(processor.process_events(parse_payload(payload), store, take=lambda: dict(SNAP), cfg=cfg,
-                                         send=lambda text, c: (sent.append(text), {"sent": True, "detail": "ok"})[1]))
-    return store, sent
+    store, sent, executed = IncidentStore(tmp_path), [], []
+
+    class SeenBox(Box):
+        def __init__(self, cfg=None):
+            super().__init__()
+            self.seen = {7: {"pid": 7, "application_name": "siakad-api-leaky", "usename": "siakad",
+                             "state": "idle in transaction", "state_age_s": 60, "xact_age_s": 60}}
+
+    monkeypatch.setattr(tools, "Toolbox", SeenBox)
+    payload = json.loads((pathlib.Path(__file__).resolve().parent.parent / "samples" / "connection_firing.json").read_text())
+    asyncio.run(processor.process_events(
+        parse_payload(payload), store, take=lambda: {"ok": True, "error": None},
+        execute=lambda p, dry, c, acted: executed.extend(p) or [],
+        cfg=Settings(data_dir=tmp_path, **{"analysis_mode": "auto", **cfg}),
+        send=lambda text, c: (sent.append(text), {"sent": True, "detail": "ok"})[1]))
+    (inc,) = store.incidents.values()
+    return inc, sent, executed
 
 
-def test_alur_webhook_memakai_analisis_llm_di_laporan(tmp_path, monkeypatch):
-    def fake_analyze(inc, snap, diag, actions, cfg):
-        return {**diag, **LLM_OUT, "engine": "llm", "model": "claude-opus-5-5", "rule_based": {"title": diag["title"]}}
-    store, sent = _run(tmp_path, monkeypatch, fake_analyze)
+def test_alur_webhook_memakai_diagnosis_dan_usulan_llm(tmp_path, monkeypatch):
+    def fake(inc, box, cfg):
+        return {**{k: OUT[k] for k in ("title", "cause", "confidence", "findings", "recommendations")},
+                "action_requests": OUT["actions"], "engine": "llm", "model": "claude-opus-5-5", "tool_calls": ["sesi_aktif()"]}
+
+    inc, sent, executed = _run(tmp_path, monkeypatch, fake)
+    assert inc["diagnosis"]["title"] == "Koneksi bocor"
+    assert [(p["kind"], p["pid"], p["allowed"]) for p in executed] == [("terminate", 7, True)]
     assert "analisis: LLM (claude-opus-5-5)" in sent[0]
-    assert LLM_OUT["title"] in sent[0] and "Penilaian: Tidak ada tindakan" in sent[0]
+    md = reportmod.markdown(inc, "firing", Settings())
+    assert "Pemeriksaan yang dilakukan LLM" in md and "rule-based" not in md
 
 
-def test_alur_webhook_kembali_ke_aturan_bila_llm_gagal(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cfg, pesan", [({}, "timeout"), ({"analysis_mode": "off"}, "dimatikan")])
+def test_tanpa_llm_tidak_ada_diagnosis_cadangan_dan_tidak_ada_tindakan(tmp_path, monkeypatch, cfg, pesan):
     def broken(*a):
         raise llm.LLMError("APIConnectionError: timeout")
-    store, sent = _run(tmp_path, monkeypatch, broken)
-    assert "rule-based (LLM gagal: APIConnectionError: timeout)" in sent[0]
 
-
-def test_markdown_menampilkan_pembanding_rule_based():
-    d = {**RULE_DIAG, **LLM_OUT, "engine": "llm", "model": "claude-opus-5-5",
-         "rule_based": {"title": "Seq Scan pada mahasiswa", "confidence": "tinggi", "findings": ["mean 900 ms"]},
-         "llm": {"seconds": 12.3, "input_tokens": 1234, "output_tokens": 321}}
-    md = reportmod.markdown({**inc(), "id": "x", "diagnosis": d, "snapshots": {}}, "firing")
-    assert "| Analisis oleh | LLM (claude-opus-5-5) |" in md
-    assert "## Pembanding: pemeriksaan rule-based" in md and "**Penilaian tindakan:**" in md
-
-
-def test_telegram_maksimal_1800_karakter_dan_tautan_tetap_ada():
-    panjang = {**RULE_DIAG, "engine": "llm", "model": "claude-opus-5-5",
-               "title": "J" * 70, "cause": "sebab " * 120, "action_assessment": "nilai " * 60,
-               "findings": [f"bukti {i} " + "x" * 300 for i in range(8)],
-               "recommendations": [f"saran {i} " + "y" * 300 for i in range(5)]}
-    acts = [{"kind": "terminate", "pid": i, "application_name": "siakad-api-leaky", "status": "dry_run",
-             "detail": "AKAN terminate " + "z" * 200} for i in range(10)]
-    t = reportmod.telegram_text({**inc(), "diagnosis": panjang, "actions": acts, "snapshots": {}}, "firing")
-    assert len(t) <= reportmod.MAX_TG_CHARS
-    assert t.splitlines()[-1] == "ID: x" and "Laporan lengkap:" in t.splitlines()[-2]
-    assert "AKAR MASALAH" in t and "REKOMENDASI" in t
-
-
-def test_laporan_pendek_tidak_diubah():
-    d = {**RULE_DIAG, "engine": "rule"}
-    t = reportmod.telegram_text({**inc(), "diagnosis": d, "actions": [], "snapshots": {}}, "firing")
-    assert "mean 900 ms" in t and "…" not in t
+    inc, sent, executed = _run(tmp_path, monkeypatch, broken, **cfg)
+    assert inc["diagnosis"]["engine"] == "gagal" and pesan in inc["diagnosis"]["llm_error"]
+    assert executed == [] and "Diagnosis gagal" in sent[0]
 
 
 def test_health_menampilkan_mode_analisis():
     from fastapi.testclient import TestClient
+
     from siakad_agent import main as agent_main
     h = TestClient(agent_main.app).get("/health").json()
-    assert h["analysis"].startswith("rule-based")   # conftest memaksa mode rule
+    assert h["analysis"].startswith("llm (")

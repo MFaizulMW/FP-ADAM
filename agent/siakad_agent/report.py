@@ -21,11 +21,11 @@ MAX_ACTIONS_TG = 5
 MAX_TG_CHARS = 1800
 # bila pesan masih kepanjangan, coba versi yang makin ringkas: jumlah bukti/rekomendasi/tindakan, panjang tiap butir, penilaian
 _SHRINK_STEPS = [
-    dict(nf=MAX_FINDINGS_TG, nr=MAX_RECS_TG, na=MAX_ACTIONS_TG, cut=None, assess=True),
-    dict(nf=4, nr=3, na=3, cut=200, assess=True),
-    dict(nf=3, nr=2, na=3, cut=150, assess=True),
-    dict(nf=3, nr=2, na=2, cut=110, assess=False),
-    dict(nf=2, nr=2, na=1, cut=90, assess=False),
+    dict(nf=MAX_FINDINGS_TG, nr=MAX_RECS_TG, na=MAX_ACTIONS_TG, cut=None),
+    dict(nf=4, nr=3, na=3, cut=200),
+    dict(nf=3, nr=2, na=3, cut=150),
+    dict(nf=3, nr=2, na=2, cut=110),
+    dict(nf=2, nr=2, na=1, cut=90),
 ]
 
 _ACTION_STATUS = {
@@ -111,12 +111,12 @@ def _values(inc: dict) -> str:
 
 
 def _engine(diag: dict) -> str:
-    """Siapa yang menulis analisis: LLM atau aturan (dengan alasan bila LLM gagal)."""
+    """Siapa yang menulis analisis, atau alasan tidak ada analisis."""
     if diag.get("engine") == "llm":
         return f"LLM ({diag.get('model')})"
     if diag.get("llm_error"):
-        return f"rule-based (LLM gagal: {diag['llm_error'][:80]})"
-    return "rule-based"
+        return f"tidak tersedia (LLM gagal: {diag['llm_error'][:80]})"
+    return "tidak tersedia"
 
 
 def _link(inc: dict, cfg: Settings) -> str:
@@ -149,7 +149,7 @@ def _fit(text: str, limit: int = MAX_TG_CHARS) -> str:
 
 
 def _telegram_firing(inc: dict, cfg: Settings, nf: int = MAX_FINDINGS_TG, nr: int = MAX_RECS_TG,
-                     na: int = MAX_ACTIONS_TG, cut: int | None = None, assess: bool = True) -> str:
+                     na: int = MAX_ACTIONS_TG, cut: int | None = None) -> str:
     diag = inc.get("diagnosis") or {}
     lines = [
         f"🔴 RESUME INSIDEN — {inc['alertname']} ({inc.get('severity')})",
@@ -176,8 +176,6 @@ def _telegram_firing(inc: dict, cfg: Settings, nf: int = MAX_FINDINGS_TG, nr: in
     lines += [f"• {_cut(a, cut)}" for a in acts[:na]]
     if len(acts) > na:
         lines.append(f"• … {len(acts) - na} tindakan lain di laporan lengkap")
-    if assess and diag.get("action_assessment"):
-        lines.append(f"Penilaian: {_cut(diag['action_assessment'], cut)}")
 
     recs = diag.get("recommendations") or []
     if recs:
@@ -266,9 +264,6 @@ def markdown(inc: dict, phase: str, cfg: Settings = settings) -> str:
             for a in acts
         ]
         md.append("")
-    if diag.get("action_assessment"):
-        md += [f"**Penilaian tindakan:** {diag['action_assessment']}", ""]
-
     if diag.get("recommendations"):
         md += ["## Rekomendasi", ""] + [f"{i}. {r}" for i, r in enumerate(diag["recommendations"], 1)] + [""]
 
@@ -280,12 +275,8 @@ def markdown(inc: dict, phase: str, cfg: Settings = settings) -> str:
             md += ["## Kondisi database saat alert", "", "| Metrik | Nilai |", "|---|---|"]
             md += [f"| {k} | {v} |" for k, v in m.items()] + [""]
 
-    rb = diag.get("rule_based")
-    if rb:
-        md += ["## Pembanding: pemeriksaan rule-based", "", f"**{rb.get('title')}** (keyakinan {rb.get('confidence')})", ""]
-        if rb.get("cause"):
-            md += [rb["cause"], ""]
-        md += [f"- {f}" for f in rb.get("findings") or []] + [""]
+    if diag.get("tool_calls"):
+        md += ["## Pemeriksaan yang dilakukan LLM", ""] + [f"- `{c}`" for c in diag["tool_calls"]] + [""]
     llm = diag.get("llm")
     if llm:
         md += [f"_LLM: {llm.get('seconds')} dtk, input {llm.get('input_tokens')} / output {llm.get('output_tokens')} token._", ""]

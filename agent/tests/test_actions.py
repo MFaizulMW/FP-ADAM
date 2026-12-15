@@ -3,7 +3,7 @@ import datetime as dt
 
 import pytest
 
-from siakad_agent import actions, diagnosis
+from siakad_agent import actions, tools
 from siakad_agent.config import Settings
 
 T0 = dt.datetime(2026, 12, 14, 3, 0, 0, tzinfo=dt.timezone.utc)
@@ -119,17 +119,15 @@ def test_dry_run_bawaan_aman(monkeypatch):
         assert Settings().dry_run is expected, v
 
 
-def test_diagnosis_ke_eksekusi_end_to_end_dengan_koneksi_palsu(cfg):
-    snap = {"database": [{"max_connections": 100, "client_connections": 4}],
-            "connections_by_state": [{"state": "idle in transaction", "application_name": "siakad-api-leaky", "usename": "siakad", "sessions": 4}],
-            "idle_in_tx": [{"pid": i, "usename": "siakad", "application_name": "siakad-api-leaky", "backend_start": T0.isoformat(),
-                            "xact_start": T0.isoformat(), "state_age_s": 90.0, "xact_age_s": 90.0} for i in (1, 2)]
-            + [{"pid": 3, "usename": "siakad", "application_name": "siakad-chaos-admin", "backend_start": T0.isoformat(),
-                "xact_start": T0.isoformat(), "state_age_s": 99.0, "xact_age_s": 99.0}]}
-    d = diagnosis.diagnose("connection", snap, Settings(data_dir=cfg.data_dir, conn_idle_min_age_s=20))
+def test_usulan_llm_ke_eksekusi_dengan_koneksi_palsu(cfg):
+    seen = {i: sess(i, app=app, backend_start=T0.isoformat()) for i, app in
+            ((1, "siakad-api-leaky"), (2, "siakad-api-leaky"), (3, "siakad-chaos-admin"))}
+    requests = [{"kind": "terminate", "pid": None, "application_name": "siakad-api-leaky", "reason": "bocor"},
+                {"kind": "terminate", "pid": 3, "application_name": "siakad-chaos-admin", "reason": "salah sasaran"}]
+    proposals = tools.build_proposals(requests, seen, Settings(data_dir=cfg.data_dir, conn_idle_min_age_s=20))
     conn = FakeConn([sess(1), sess(2), sess(3, app="siakad-chaos-admin")])
-    rs = run(conn, d["proposed_actions"], cfg, False)
-    assert [r["pid"] for r in rs] == [1, 2] and {s for _, s in conn.signals} == {1, 2}
+    rs = run(conn, proposals, cfg, False)
+    assert sorted(r["pid"] for r in rs if r["status"] == "berhasil") == [1, 2] and {s for _, s in conn.signals} == {1, 2}
     assert 3 in conn.sessions            # sesi kontrol/panel tidak tersentuh
 
 

@@ -7,6 +7,8 @@ from pathlib import Path
 class Settings:
     # role `agent` dibuat oleh db/init/03_agent_role.sh
     db_dsn: str = field(default_factory=lambda: os.environ.get("AGENT_DB_DSN", "postgresql://agent:agent@localhost:5432/siakad"))
+    # role `agent_reader` (baca saja) untuk alat diagnosis LLM
+    reader_dsn: str = field(default_factory=lambda: os.environ.get("AGENT_READER_DSN", "postgresql://agent_reader:agent_reader@localhost:5432/siakad"))
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("AGENT_DATA_DIR", "./data")))
     # koneksi cepat gagal: saat DB penuh/mati agen tidak boleh ikut menggantung
     connect_timeout_s: int = field(default_factory=lambda: int(os.environ.get("AGENT_CONNECT_TIMEOUT_S", "3")))
@@ -34,22 +36,18 @@ class Settings:
     # alamat agen yang dicantumkan di laporan (untuk membuka detail insiden)
     public_url: str = field(default_factory=lambda: os.environ.get("AGENT_PUBLIC_URL", "http://localhost:8080"))
 
-    # ---- analisis oleh LLM (llm.py) ----
-    # auto (bawaan) = pakai LLM bila ANTHROPIC_API_KEY terisi, selain itu rule-based; llm = selalu coba LLM; rule = tanpa LLM.
-    # Tindakan (cancel/terminate) SELALU dari rule-based + policy, apa pun modenya.
+    # ---- diagnosis oleh LLM (llm.py) ----
+    # off = tanpa panggilan LLM (tidak ada diagnosis dan tidak ada tindakan); selain itu LLM dipakai.
     analysis_mode: str = field(default_factory=lambda: os.environ.get("AGENT_ANALYSIS", "auto").strip().lower())
     llm_model: str = field(default_factory=lambda: os.environ.get("AGENT_LLM_MODEL", "claude-opus-5-5"))
     llm_effort: str = field(default_factory=lambda: os.environ.get("AGENT_LLM_EFFORT", "medium"))
     llm_timeout_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_LLM_TIMEOUT_S", "60")))
+    llm_deadline_s: float = field(default_factory=lambda: float(os.environ.get("AGENT_LLM_DEADLINE_S", "90")))
+    llm_max_tool_calls: int = field(default_factory=lambda: int(os.environ.get("AGENT_LLM_MAX_TOOL_CALLS", "8")))
     has_llm_key: bool = field(default_factory=lambda: bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()))
 
     @property
-    def use_llm(self) -> bool:
-        if self.analysis_mode == "rule":
-            return False
-        if self.analysis_mode == "llm":
-            return True
-        return self.has_llm_key
-
+    def llm_enabled(self) -> bool:
+        return self.analysis_mode not in ("off", "rule")
 
 settings = Settings()

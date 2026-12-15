@@ -4,7 +4,6 @@ Dibaca lewat role `agent` (pg_monitor). Tiap bagian dijalankan terpisah: satu ba
 (mis. ekstensi tidak ada) tidak menggagalkan yang lain, dan koneksi yang gagal dicatat sebagai
 `error` supaya insiden tetap tersimpan walau DB sedang penuh/mati.
 """
-import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -12,7 +11,6 @@ from datetime import datetime, timezone
 import psycopg
 from psycopg.rows import dict_row
 
-from . import plans
 from .config import settings
 
 # Sesi milik agen & exporter dikecualikan dari statistik supaya tidak mengotori diagnosis.
@@ -51,7 +49,7 @@ SECTIONS: dict[str, str] = {
     """,
     # ---- bahan diagnosis connection & transaction ----
     "idle_in_tx": """
-        SELECT pid, usename, application_name, backend_start, xact_start,
+        SELECT pid, usename, application_name, state, backend_start, xact_start,
                round(extract(epoch FROM now() - state_change)::numeric, 1) AS state_age_s,
                round(extract(epoch FROM now() - xact_start)::numeric, 1)   AS xact_age_s,
                left(query, 200) AS last_query
@@ -157,57 +155,6 @@ SECTIONS: dict[str, str] = {
 }
 
 
-_SELECT_RE = re.compile(r"^\s*(select|with)\b", re.I)
-_EXPLAIN_MAX = 4  # jumlah query yang di-EXPLAIN per snapshot
-
-
-def _explain_section(conn, snap: dict):
-    """EXPLAIN (GENERIC_PLAN) untuk query terlambat/berat: tidak menjalankan query, hanya SELECT, transaksi read-only.
-
-    Mengisi snap["explain"] (rencana + Seq Scan besar + node berat) dan snap["scanned_tables"] (jumlah baris & index tabel yang di-Seq Scan).
-    """
-    seen, cands = set(), []
-    for key in ("top_queries_mean", "top_queries_total"):
-        for r in snap.get(key) or []:
-            if r["queryid"] not in seen:
-                seen.add(r["queryid"])
-                cands.append(r)
-    out = []
-    for r in cands[:_EXPLAIN_MAX]:
-        item = {"queryid": r["queryid"], "mean_ms": r["mean_ms"], "calls": r["calls"], "temp_blks_written": r["temp_blks_written"], "query": r["query"]}
-        row = conn.execute(
-            "SELECT query FROM pg_stat_statements WHERE queryid = %s::bigint "
-            "AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) LIMIT 1",
-            (r["queryid"],),
-        ).fetchone()
-        full = (row or {}).get("query") or ""
-        body = full.strip().rstrip(";")
-        if not _SELECT_RE.match(body) or ";" in body:
-            item["error"] = "dilewati: bukan satu pernyataan SELECT"
-            out.append(item)
-            continue
-        try:
-            with conn.transaction():
-                conn.execute("SET LOCAL statement_timeout = '3s'")
-                conn.execute("SET LOCAL transaction_read_only = on")
-                lines = [list(x.values())[0] for x in conn.execute("EXPLAIN (GENERIC_PLAN) " + body).fetchall()]
-            item["plan"] = "\n".join(lines)[:3000]
-            item.update(plans.parse_plan(lines))
-        except psycopg.Error as e:
-            item["error"] = str(e).strip().splitlines()[0]
-        out.append(item)
-    snap["explain"] = out
-
-    tables = sorted({sc["table"].split(".")[-1] for it in out for sc in it.get("seq_scans", [])})
-    scanned = {}
-    if tables:
-        for r in conn.execute("SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE relname = ANY(%s)", (tables,)).fetchall():
-            scanned[r["relname"]] = {"n_live_tup": r["n_live_tup"], "indexes": []}
-        for r in conn.execute("SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY(%s)", (tables,)).fetchall():
-            scanned.setdefault(r["tablename"], {"n_live_tup": None, "indexes": []})["indexes"].append(r["indexdef"])
-    snap["scanned_tables"] = scanned
-
-
 def take_snapshot(dsn: str | None = None) -> dict:
     """Ambil snapshot (fungsi sinkron; dipanggil lewat asyncio.to_thread)."""
     t0 = time.monotonic()
@@ -234,12 +181,6 @@ def take_snapshot(dsn: str | None = None) -> dict:
             except psycopg.Error as e:
                 snap["section_errors"][name] = str(e).strip().splitlines()[0]
                 snap[name] = []
-        try:
-            _explain_section(conn, snap)
-        except psycopg.Error as e:
-            snap["section_errors"]["explain"] = str(e).strip().splitlines()[0]
-            snap.setdefault("explain", [])
-            snap.setdefault("scanned_tables", {})
     snap["ok"] = not snap["section_errors"]
     snap["duration_s"] = round(time.monotonic() - t0, 2)
     return snap

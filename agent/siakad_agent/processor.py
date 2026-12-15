@@ -1,5 +1,5 @@
 """Alur penanganan alert (tahap 0-4 dari agent/ALUR.md):
-deduplikasi -> snapshot -> diagnosis -> tindakan (dry-run bawaan) -> catat insiden -> resume report.
+deduplikasi -> snapshot -> diagnosis LLM -> tindakan yang lolos policy (dry-run bawaan) -> catat insiden -> resume report.
 
 Resume report dikirim sekali saat insiden dibuka (setelah tindakan) dan sekali saat pulih
 (dengan perbandingan sebelum/sesudah). Kiriman ulang Grafana ('repeat') tidak memicu laporan baru.
@@ -9,11 +9,11 @@ import logging
 from typing import Callable
 
 from . import actions as actionsmod
-from . import diagnosis as diagmod
 from . import llm as llmmod
 from . import notify
 from . import report as reportmod
 from . import snapshot as snapmod
+from . import tools as toolsmod
 from .alerts import AlertEvent
 from .config import Settings, settings
 from .store import IncidentStore
@@ -71,7 +71,7 @@ async def process_events(
     acted: set[int] = set()  # pid yang sudah ditindak pada payload ini (insiden berbeda tidak menindak sesi yang sama dua kali)
     for inc, phase in needs:
         if phase == "firing":
-            await _handle_firing(inc, snap, store, execute, cfg, acted)
+            await _handle_firing(inc, store, execute, cfg, acted)
         await send_report(inc, phase, store, cfg, send)
     return [i for i, _ in needs]
 
@@ -92,43 +92,30 @@ async def send_report(inc: dict, phase: str, store: IncidentStore, cfg: Settings
         return {"sent": False, "detail": "gagal membuat laporan (lihat log agen)"}
 
 
-async def _handle_firing(inc: dict, snap: dict, store: IncidentStore, execute: Callable, cfg: Settings, acted: set):
-    """Diagnosis lalu tindakan. Kegagalan di sini tidak boleh menghilangkan snapshot yang sudah tersimpan."""
+async def _handle_firing(inc: dict, store: IncidentStore, execute: Callable, cfg: Settings, acted: set):
+    """Diagnosis LLM lalu tindakan. Kegagalan di sini tidak boleh menghilangkan snapshot yang sudah tersimpan."""
     try:
-        diag = diagmod.diagnose(inc["category"], snap, cfg)
+        box = toolsmod.Toolbox(cfg=cfg)  # koneksi baru dibuka saat alat pertama dipanggil
+        try:
+            if not cfg.llm_enabled:
+                raise llmmod.LLMError("diagnosis LLM dimatikan (AGENT_ANALYSIS)")
+            diag = await asyncio.to_thread(llmmod.analyze, inc, box, cfg)
+        except llmmod.LLMError as e:
+            log.warning("  DIAGNOSIS gagal: %s", e)
+            diag = llmmod.failed(str(e))
+        finally:
+            box.close()
+        proposals = toolsmod.build_proposals(diag.pop("action_requests"), box.seen, cfg)
+        diag["proposed_actions"] = proposals
         store.set_diagnosis(inc, diag)
-        for line in diagmod.render(diag):
+        for line in llmmod.render(diag):
             log.info("  %s", line)
-        proposals = diag["proposed_actions"]
-        results: list[dict] = []
         if not proposals:
             log.info("  TINDAKAN: tidak ada yang diusulkan")
-        else:
-            results = await asyncio.to_thread(execute, proposals, cfg.dry_run, cfg, acted)
-            store.set_actions(inc, results, cfg.dry_run)
-            for line in actionsmod.render(results, cfg.dry_run):
-                log.info(line)
+            return
+        results = await asyncio.to_thread(execute, proposals, cfg.dry_run, cfg, acted)
+        store.set_actions(inc, results, cfg.dry_run)
+        for line in actionsmod.render(results, cfg.dry_run):
+            log.info(line)
     except Exception:
         log.exception("diagnosis/tindakan gagal untuk insiden %s", inc["id"])
-        return
-    # Tindakan sudah jalan dulu (cepat); analisis LLM menyusul dan hanya mengganti isi analisis di laporan.
-    if cfg.use_llm:
-        await _llm_analysis(inc, snap, diag, results, store, cfg)
-
-
-async def _llm_analysis(inc: dict, snap: dict, diag: dict, results: list[dict], store: IncidentStore, cfg: Settings):
-    analyze = llmmod.analyze  # dicari saat dipanggil, supaya tes bisa menggantinya
-    try:
-        new = await asyncio.to_thread(analyze, inc, snap, diag, results, cfg)
-    except llmmod.LLMError as e:
-        log.warning("  ANALISIS LLM gagal (%s) -> memakai diagnosis rule-based", e)
-        store.set_diagnosis(inc, {**diag, "engine": "rule", "llm_error": str(e)})
-        return
-    except Exception as e:
-        log.exception("  ANALISIS LLM error tak terduga -> memakai diagnosis rule-based")
-        store.set_diagnosis(inc, {**diag, "engine": "rule", "llm_error": f"{type(e).__name__}"})
-        return
-    store.set_diagnosis(inc, new)
-    u = new.get("llm") or {}
-    log.info("  ANALISIS LLM (%s, %s dtk, input %s / output %s): %s [keyakinan %s]",
-             new.get("model"), u.get("seconds"), u.get("input_tokens"), u.get("output_tokens"), new["title"], new["confidence"])
