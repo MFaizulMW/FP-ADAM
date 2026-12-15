@@ -6,11 +6,11 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from . import actions as actionsmod
-from . import diagnosis as diagmod
 from . import llm as llmmod
 from . import notify
 from . import report as reportmod
 from . import snapshot as snapmod
+from . import tools as toolsmod
 from .alerts import parse_payload
 from .config import settings
 from .processor import process_events, send_report
@@ -38,8 +38,8 @@ async def health():
 
 
 def _analysis_status() -> str:
-    if not settings.use_llm:
-        return "rule-based" + (" (AGENT_ANALYSIS=rule)" if settings.analysis_mode == "rule" else " (ANTHROPIC_API_KEY kosong)")
+    if not settings.llm_enabled:
+        return "dimatikan (AGENT_ANALYSIS)"
     return f"llm ({settings.llm_model}, effort {settings.llm_effort})" + ("" if settings.has_llm_key else " — PERINGATAN: ANTHROPIC_API_KEY kosong")
 
 
@@ -110,22 +110,26 @@ async def telegram_test():
     return await asyncio.to_thread(notify.send_telegram, text, settings)
 
 
-@app.post("/debug/llm-test", summary="Jalankan analisis LLM pada insiden tersimpan (tidak mengirim Telegram, tidak mengubah insiden)")
+def _diagnose_now(alert: dict) -> tuple[dict, list[dict]]:
+    box = toolsmod.Toolbox(cfg=settings)
+    try:
+        diag = llmmod.analyze(alert, box, settings)
+    finally:
+        box.close()
+    return diag, toolsmod.build_proposals(diag.pop("action_requests"), box.seen, settings)
+
+
+@app.post("/debug/llm-test", summary="Diagnosis ulang insiden tersimpan terhadap database SEKARANG (tanpa Telegram, insiden tidak diubah)")
 async def llm_test(incident: str | None = None):
-    """Tanpa parameter: insiden terbaru yang punya snapshot firing. Butuh ±10-20 dtk dan memakai kuota API."""
-    cands = [i for i in store.incidents.values() if (i.get("snapshots") or {}).get("firing")]
-    inc = store.incidents.get(incident) if incident else max(cands, key=lambda i: i["id"], default=None)
+    """Tanpa parameter: insiden terbaru. Bisa sampai ±90 dtk dan memakai kuota API."""
+    inc = store.incidents.get(incident) if incident else max(store.incidents.values(), key=lambda i: i["id"], default=None)
     if not inc:
         raise HTTPException(404, "insiden tidak ditemukan (jalankan satu skenario dulu)")
-    if not (inc.get("snapshots") or {}).get("firing"):
-        raise HTTPException(404, f"insiden {inc['id']} tidak punya snapshot saat alert")
-    rule = inc.get("diagnosis") or {}
-    rule = {**rule, **(rule.get("rule_based") or {})}  # bila sudah pernah dianalisis LLM, mulai lagi dari hasil aturan
     try:
-        diag = await asyncio.to_thread(llmmod.analyze, inc, inc["snapshots"]["firing"], rule, inc.get("actions") or [], settings)
+        diag, _ = await asyncio.to_thread(_diagnose_now, inc)
     except llmmod.LLMError as e:
         return JSONResponse({"ok": False, "incident": inc["id"], "error": str(e)}, status_code=502)
-    preview = reportmod.telegram_text({**inc, "diagnosis": diag}, "firing", settings)
+    preview = reportmod.telegram_text({**inc, "diagnosis": diag, "actions": []}, "firing", settings)
     return {"ok": True, "incident": inc["id"], "llm": diag.get("llm"), "model": diag.get("model"),
             "telegram_chars": len(preview), "telegram_preview": preview}
 
@@ -136,13 +140,11 @@ async def debug_snapshot():
     return {"summary": snapmod.summarize(snap), "snapshot": to_plain(snap)}
 
 
-@app.post("/debug/diagnose", summary="Diagnosis dari kondisi DB SEKARANG + rencana tindakan (selalu dry-run, tidak membuat insiden)")
-async def debug_diagnose(category: str | None = None):
-    snap = await asyncio.to_thread(snapmod.take_snapshot)
-    categories = [category] if category else list(diagmod.DIAGNOSERS)
-    out = []
-    for c in categories:
-        diag = diagmod.diagnose(c, snap, settings)
-        plan = await asyncio.to_thread(actionsmod.execute, diag["proposed_actions"], True, settings)
-        out.append({**diag, "plan_dry_run": plan})
-    return {"dry_run_forced": True, "snapshot_ok": snap.get("ok"), "snapshot_error": snap.get("error"), "diagnoses": to_plain(out)}
+@app.post("/debug/diagnose", summary="Diagnosis LLM dari kondisi DB SEKARANG + rencana tindakan (selalu dry-run, tidak membuat insiden)")
+async def debug_diagnose(keluhan: str = "Pemeriksaan manual: cari masalah yang sedang terjadi di database."):
+    try:
+        diag, proposals = await asyncio.to_thread(_diagnose_now, {"alertname": "manual", "summary": keluhan})
+    except llmmod.LLMError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    plan = await asyncio.to_thread(actionsmod.execute, proposals, True, settings)
+    return {"ok": True, "dry_run_forced": True, "diagnosis": to_plain(diag), "plan_dry_run": to_plain(plan)}

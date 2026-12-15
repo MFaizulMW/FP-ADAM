@@ -27,6 +27,3 @@ def no_real_llm(monkeypatch):
         raise RuntimeError("panggilan LLM sungguhan diblokir di tes")
 
     monkeypatch.setattr(llm, "make_client", blocked)
-    # tes lama menguji jalur rule-based; tes LLM menyalakan mode llm sendiri
-    from siakad_agent.config import settings
-    monkeypatch.setattr(settings, "analysis_mode", "rule")

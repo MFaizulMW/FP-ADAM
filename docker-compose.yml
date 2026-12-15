@@ -213,8 +213,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       AGENT_REPORT_TELEGRAM: ${AGENT_REPORT_TELEGRAM:-true}
-      # analisis insiden oleh LLM (Claude): auto = pakai LLM bila kunci terisi; rule = tanpa LLM.
-      # Tindakan cancel/terminate tetap dari aturan + policy, bukan dari LLM.
+      # diagnosis oleh LLM (Claude) lewat alat baca database; off = tanpa LLM (tanpa diagnosis & tindakan).
+      # LLM mengusulkan cancel/terminate; policy + verifikasi ulang menentukan yang dijalankan.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AGENT_ANALYSIS: ${AGENT_ANALYSIS:-auto}
       AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-claude-opus-5-5}
