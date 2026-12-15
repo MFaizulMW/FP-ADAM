@@ -7,6 +7,8 @@ from pathlib import Path
 class Settings:
     # role `agent` dibuat oleh db/init/03_agent_role.sh
     db_dsn: str = field(default_factory=lambda: os.environ.get("AGENT_DB_DSN", "postgresql://agent:agent@localhost:5432/siakad"))
+    # role `agent_reader` (baca saja) untuk alat diagnosis LLM
+    reader_dsn: str = field(default_factory=lambda: os.environ.get("AGENT_READER_DSN", "postgresql://agent_reader:agent_reader@localhost:5432/siakad"))
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("AGENT_DATA_DIR", "./data")))
     # koneksi cepat gagal: saat DB penuh/mati agen tidak boleh ikut menggantung
     connect_timeout_s: int = field(default_factory=lambda: int(os.environ.get("AGENT_CONNECT_TIMEOUT_S", "3")))
