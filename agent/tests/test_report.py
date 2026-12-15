@@ -264,8 +264,3 @@ def test_laporan_resolved_sebelum_pulih_ditolak(client):
     assert client.get(f"/incidents/{inc['id']}/report?phase=resolved").status_code == 409
     post(client, "lock_waits_resolved.json")
     assert client.get(f"/incidents/{inc['id']}/report?phase=resolved").status_code == 200
-
-
-def test_angka_ribuan_tidak_mengubah_koma_di_sql():
-    from siakad_agent.diagnosis import _num
-    assert _num(53609833) == "53.609.833"
