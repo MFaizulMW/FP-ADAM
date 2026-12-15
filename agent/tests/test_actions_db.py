@@ -96,6 +96,20 @@ def test_koneksi_bocor_hanya_sesi_yang_diizinkan_diputus(cfg):
                 pass
 
 
+def test_semua_sesi_bocor_masuk_usulan_walau_lebih_dari_daftar_sesi_aktif(cfg):
+    """active_sessions dibatasi 30 baris; sisanya hanya muncul di idle_in_tx."""
+    conns = [_victim("siakad-api-leaky") for _ in range(35)]
+    try:
+        for c in conns:
+            c.execute("SELECT 1")
+        time.sleep(1.6)
+        usulan = _minta("terminate", "siakad-api-leaky", cfg, _lihat("sesi_aktif"))
+        assert {c.info.backend_pid for c in conns} <= {p["pid"] for p in usulan if p["allowed"]}
+    finally:
+        for c in conns:
+            c.close()
+
+
 def test_semua_alat_jalan_dan_role_baca_tidak_bisa_menghentikan_sesi():
     box = tools.Toolbox(_reader_dsn())
     try:

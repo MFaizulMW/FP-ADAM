@@ -49,7 +49,7 @@ SECTIONS: dict[str, str] = {
     """,
     # ---- bahan diagnosis connection & transaction ----
     "idle_in_tx": """
-        SELECT pid, usename, application_name, backend_start, xact_start,
+        SELECT pid, usename, application_name, state, backend_start, xact_start,
                round(extract(epoch FROM now() - state_change)::numeric, 1) AS state_age_s,
                round(extract(epoch FROM now() - xact_start)::numeric, 1)   AS xact_age_s,
                left(query, 200) AS last_query
