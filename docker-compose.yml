@@ -108,6 +108,11 @@ services:
       POOL_MIN: ${POOL_MIN:-5}
       POOL_MAX: ${POOL_MAX:-20}
       STATEMENT_TIMEOUT_MS: ${STATEMENT_TIMEOUT_MS:-15000}
+      # halaman /uji: status alert Grafana & insiden agen dibaca lewat network compose
+      GRAFANA_URL: http://grafana:3000
+      GRAFANA_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GRAFANA_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      AGENT_URL: http://agent:8080
     ports:
       - "8000:8000"
     depends_on:
@@ -205,6 +210,12 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       AGENT_REPORT_TELEGRAM: ${AGENT_REPORT_TELEGRAM:-true}
+      # analisis insiden oleh LLM (Claude): auto = pakai LLM bila kunci terisi; rule = tanpa LLM.
+      # Tindakan cancel/terminate tetap dari aturan + policy, bukan dari LLM.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_ANALYSIS: ${AGENT_ANALYSIS:-auto}
+      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-claude-opus-5-5}
+      AGENT_LLM_EFFORT: ${AGENT_LLM_EFFORT:-medium}
     volumes:
       - agent-data:/data
     ports:

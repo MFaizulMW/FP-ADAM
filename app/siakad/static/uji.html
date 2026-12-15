@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIAKAD · Uji Skenario</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --fg: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --on: #c2410c; --on-bg: #fff1e8; --fix: #047857; --fix-bg: #e7f7ef; --off: #6b7280; --off-bg: #f0f1f3;
+    --pend: #b45309; --pend-bg: #fef6e4; --accent: #1d4ed8; --acc-bg: #eaf0ff; --bad: #b91c1c; --bad-bg: #fdecec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #171b21; --fg: #e6e9ee; --muted: #98a2ae; --line: #272d35;
+      --on: #fb923c; --on-bg: #2a1a10; --fix: #34d399; --fix-bg: #0f2a20; --off: #9ca3af; --off-bg: #20252c;
+      --pend: #fbbf24; --pend-bg: #2a2210; --accent: #7aa2ff; --acc-bg: #18213a; --bad: #f87171; --bad-bg: #2c1515;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 5; }
+  h1 { font-size: 17px; margin: 0; }
+  h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 10px; }
+  main { max-width: 1360px; margin: 0 auto; padding: 4px 24px 48px; }
+  a { color: var(--accent); }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  input, button { font: inherit; color: inherit; }
+  input { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 130px; }
+  button { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  button.sm { padding: 2px 9px; font-size: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { color: var(--muted); font-size: 12px; }
+  .tile .v { font-size: 18px; font-weight: 600; }
+  .tile .s { color: var(--muted); font-size: 12px; min-height: 16px; }
+  .tile.ok .v { color: var(--fix); } .tile.bad .v { color: var(--bad); } .tile.warn .v { color: var(--pend); }
+  .layout { display: grid; grid-template-columns: minmax(360px, 5fr) 7fr; gap: 14px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .sk { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+  .sk.running { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .sk.ON { box-shadow: inset 3px 0 0 var(--on); } .sk.ON\+FIX { box-shadow: inset 3px 0 0 var(--fix); }
+  .sk-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .sk-h b { font-size: 14px; }
+  .sk .an { color: var(--muted); font-size: 12.5px; }
+  .sk .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pill { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+  .pill.OFF, .pill.normal { background: var(--off-bg); color: var(--off); }
+  .pill.ON, .pill.firing { background: var(--on-bg); color: var(--on); }
+  .pill.ON\+FIX { background: var(--fix-bg); color: var(--fix); }
+  .pill.pending { background: var(--pend-bg); color: var(--pend); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .run-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .run-h b { font-size: 16px; }
+  .explain { margin: 8px 0 12px; display: grid; grid-template-columns: 92px 1fr; gap: 3px 10px; font-size: 13px; }
+  .explain dt { color: var(--muted); } .explain dd { margin: 0; }
+  ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  ol.steps li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center;
+                padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  ol.steps li .ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+                    background: var(--off-bg); color: var(--off); }
+  ol.steps li .t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+  ol.steps li .d { font-size: 12px; color: var(--muted); }
+  ol.steps li.active { border-color: var(--accent); background: var(--acc-bg); }
+  ol.steps li.active .ic { background: var(--accent); color: #fff; animation: pulse 1.2s infinite; }
+  ol.steps li.done .ic { background: var(--fix); color: #fff; }
+  ol.steps li.fail { border-color: var(--bad); } ol.steps li.fail .ic { background: var(--bad); color: #fff; }
+  ol.steps li.skip .ic { background: var(--pend); color: #fff; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  .live { margin-top: 10px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--bg); min-height: 36px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 18px 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 980px) { .two { grid-template-columns: 1fr; } }
+  #msg { font-size: 13px; } #msg.err { color: var(--bad); }
+  .log { max-height: 180px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); margin-top: 10px; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); width: min(900px, 94vw); padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  dialog pre { margin: 0; padding: 14px; max-height: 70vh; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIAKAD · Uji Skenario <small>ON → alert → resume agen → FIX → pulih</small></h1>
+  <div class="toolbar">
+    <a href="/panel">Panel skenario</a>
+    <a href="http://localhost:3000" target="_blank" rel="noopener">Grafana</a>
+    <a href="http://localhost:8080/docs" target="_blank" rel="noopener">Agen</a>
+    <label>Token admin <input id="token" type="password" autocomplete="off"></label>
+    <span id="msg"></span>
+  </div>
+</header>
+<main>
+  <h2>Status sistem (refresh 3 detik)</h2>
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Uji skenario</h2>
+  <div class="layout">
+    <div>
+      <div class="row" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="primary" id="btn-all">Uji semua (1–7) berurutan</button>
+        <button class="danger" id="btn-stop" disabled>Hentikan &amp; matikan semua</button>
+      </div>
+      <div class="list" id="list"></div>
+    </div>
+    <div class="card" id="run">
+      <div class="empty">Pilih <b>Uji otomatis</b> pada salah satu skenario. Halaman ini akan menyalakan skenario, menunggu alert
+        Grafana menyala dan resume agen terkirim ke Telegram, menerapkan FIX, lalu menunggu sampai pulih.
+        Jangan tutup tab ini selama uji berjalan.</div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h2>Alert Grafana</h2>
+      <table><thead><tr><th>Alert</th><th>Status</th><th>Skenario</th><th>Keterangan</th></tr></thead><tbody id="alerts"></tbody></table>
+    </div>
+    <div>
+      <h2>Insiden agen (terbaru di atas)
+        <button class="sm" id="btn-llm" style="margin-left:8px" title="Menjalankan analisis LLM pada insiden terbaru. Tidak mengirim Telegram, tidak mengubah insiden.">Uji analisis LLM</button></h2>
+      <table><thead><tr><th>Mulai</th><th>Alert</th><th>Status</th><th>Telegram</th><th></th></tr></thead><tbody id="incidents"></tbody></table>
+    </div>
+  </div>
+
+  <h2>Hasil uji sesi ini <button class="sm" id="btn-csv" style="margin-left:8px">Salin CSV</button></h2>
+  <table><thead><tr><th>#</th><th>Skenario</th><th>Alert</th><th>Menyala setelah ON</th><th>Pulih setelah FIX</th><th>Resume 🔴</th><th>Resume ✅</th><th>Catatan</th></tr></thead>
+    <tbody id="results"><tr><td colspan="8" class="empty">Belum ada uji yang selesai.</td></tr></tbody></table>
+</main>
+
+<dialog id="dlg">
+  <div class="dlg-h">
+    <b id="dlg-title">Resume</b>
+    <span><button class="sm" id="dlg-firing">Saat insiden</button> <button class="sm" id="dlg-resolved">Saat pulih</button> <button class="sm" id="dlg-llm">Uji analisis LLM</button>
+      <button class="sm" id="dlg-close">Tutup</button></span>
+  </div>
+  <pre id="dlg-body">memuat…</pre>
+</dialog>
+
+<script>
+// ------------------------------------------------------------------ definisi skenario
+const SK = [
+  { no: 1, name: 'missing_index', judul: 'Index hilang', rule: 'QueryLatencyHigh', params: { workers: 8 }, fire: 240, resolve: 300,
+    analogi: 'Buku tanpa daftar isi: setiap pencarian membaca seluruh tabel (Seq Scan).',
+    gejala: 'Rata-rata waktu query naik dari ±75 ms menjadi ribuan ms.', alert: 'rata-rata query > 500 ms selama 1 menit',
+    fix: 'Index dibuat ulang (puluhan detik).' },
+  { no: 2, name: 'krs_war', judul: 'War KRS', rule: 'LockWaitsHigh', params: { workers: 30, hold_ms: 300 }, fire: 240, resolve: 300,
+    analogi: 'Ratusan orang antre di depan satu pintu: kunci baris kelas dipegang sambil validasi lambat.',
+    gejala: 'Banyak sesi menunggu lock, request timeout.', alert: '> 5 sesi menunggu lock selama 1 menit',
+    fix: 'Validasi di luar kunci, lalu satu UPDATE atomik.' },
+  { no: 3, name: 'connection_exhaustion', judul: 'Koneksi habis', rule: 'ConnectionsHigh', params: { workers: 10 }, fire: 240, resolve: 300,
+    analogi: 'Telepon terus dipasang tanpa pernah ditutup sampai semua jalur penuh.',
+    gejala: 'Koneksi mendekati 100/100, error "too many clients".', alert: 'koneksi > 80% max_connections selama 1 menit',
+    fix: 'Kembali memakai connection pool; koneksi bocor ditutup.' },
+  { no: 4, name: 'heavy_report', judul: 'Laporan berat', rule: 'TempFilesHigh', params: { workers: 4 }, fire: 240, resolve: 360,
+    analogi: 'Merekap nilai satu kampus di meja kecil: kertasnya tumpah ke lantai (temp file di disk).',
+    gejala: 'Temp file ratusan MB–GB, CPU tinggi.', alert: 'temp file > 100 MB dalam 2 menit',
+    fix: 'Baca materialized view + work_mem 8MB. Alert pulih ±2–3 menit setelah FIX.' },
+  { no: 5, name: 'long_transaction', judul: 'Transaksi lama', rule: 'LongTransaction', params: {}, fire: 240, resolve: 300,
+    analogi: 'Mengunci kamar mandi lalu pergi makan siang (idle in transaction).',
+    gejala: 'Umur transaksi > 60 detik, tagihan terkunci.', alert: 'transaksi berjalan > 60 detik',
+    fix: 'idle_in_transaction_session_timeout = 30 detik.' },
+  { no: 6, name: 'deadlock', judul: 'Deadlock', rule: 'DeadlockDetected', params: {}, fire: 240, resolve: 540,
+    analogi: 'Dua orang saling menunggu kunci yang dipegang lawannya.',
+    gejala: 'Counter deadlock naik, error 40P01.', alert: 'deadlock bertambah dalam 5 menit terakhir',
+    fix: 'Kunci baris selalu berurutan id. Alert baru normal ±5 menit setelah FIX.' },
+  { no: 7, name: 'table_bloat', judul: 'Table bloat', rule: 'DeadTupleRatioHigh', params: {}, fire: 300, resolve: 360,
+    analogi: 'Petugas kebersihan libur, sampah (dead tuple) menumpuk di tabel nilai.',
+    gejala: 'Dead tuple > 20%, tabel membengkak.', alert: 'rasio dead tuple > 20% selama 1 menit',
+    fix: 'Autovacuum agresif + VACUUM (ANALYZE).' },
+];
+const STEPS = [
+  ['normal', 'Semua alert normal', 'mencegah sisa alert skenario sebelumnya tercampur'],
+  ['on', 'Nyalakan skenario (ON)', ''],
+  ['fire', 'Alert menyala (FIRING)', 'Grafana mengirim alert ke Telegram dan ke agen'],
+  ['rep1', 'Agen mengirim RESUME INSIDEN 🔴', 'diagnosis + tindakan + rekomendasi'],
+  ['fix', 'Terapkan perbaikan (FIX)', ''],
+  ['ok', 'Alert kembali normal', 'Grafana mengirim RESOLVED'],
+  ['rep2', 'Agen mengirim PULIH ✅', 'perbandingan sebelum → sesudah'],
+  ['off', 'Matikan skenario (OFF)', ''],
+];
+
+// ------------------------------------------------------------------ util
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = s => s == null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const clock = iso => iso ? new Date(iso).toLocaleTimeString('id-ID', { hour12: false }) : '–';
+const tokenEl = $('#token');
+tokenEl.value = localStorage.getItem('siakad-admin-token') || 'siakad-admin';
+tokenEl.addEventListener('change', () => { localStorage.setItem('siakad-admin-token', tokenEl.value); refresh(); });
+
+function flash(text, isErr) {
+  const m = $('#msg'); m.textContent = text; m.className = isErr ? 'err' : '';
+  if (!isErr) setTimeout(() => { if (m.textContent === text) m.textContent = ''; }, 4000);
+}
+async function call(method, path, body, timeoutMs = 30000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(path, { method, signal: ctl.signal,
+      headers: { 'X-Admin-Token': tokenEl.value, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('json') ? await res.json() : await res.text();
+    if (!res.ok) throw new Error((data && (data.message || data.detail || data.error)) || `HTTP ${res.status}`);
+    return data;
+  } finally { clearTimeout(t); }
+}
+
+// ------------------------------------------------------------------ data live
+const S = { alerts: null, incidents: [], scenarios: {}, agent: null, err: {} };
+async function refresh() {
+  const jobs = {
+    alerts: call('GET', '/admin/monitor/alerts'),
+    incidents: call('GET', '/admin/monitor/incidents'),
+    scenarios: call('GET', '/admin/scenarios'),
+    agent: call('GET', '/admin/monitor/agent'),
+    app: call('GET', '/admin/status'),
+  };
+  for (const [k, p] of Object.entries(jobs)) {
+    try {
+      const v = await p;
+      if (k === 'scenarios') S.scenarios = Object.fromEntries((Array.isArray(v) ? v : v.scenarios || []).map(s => [s.name, s]));
+      else if (k === 'app') S.app = v;
+      else S[k] = v;
+      delete S.err[k];
+    } catch (e) { S.err[k] = e.message; }
+  }
+  render();
+}
+function alertOf(rule) { return (S.alerts || []).find(a => a.name === rule); }
+
+function render() {
+  // tiles
+  const al = S.alerts || [];
+  const firing = al.filter(a => a.state === 'firing').length, pending = al.filter(a => a.state === 'pending').length;
+  const ag = S.agent;
+  const tiles = [
+    ['Aplikasi', S.err.app ? 'Gagal' : 'OK', S.err.app || 'SIAKAD :8000', S.err.app ? 'bad' : 'ok'],
+    ['Grafana', S.err.alerts ? 'Gagal' : `${al.length} alert rule`, S.err.alerts || 'terbaca', S.err.alerts ? 'bad' : 'ok'],
+    ['Alert aktif', S.err.alerts ? '–' : `${firing} firing · ${pending} pending`, firing ? 'ada masalah yang sedang dialarmkan' : 'semua normal',
+      firing ? 'bad' : pending ? 'warn' : 'ok'],
+    ['Agen', S.err.agent ? 'Gagal' : (ag ? (ag.dry_run ? 'dry-run' : 'eksekusi') : '…'),
+      S.err.agent || (ag ? (ag.dry_run ? 'hanya merencanakan tindakan' : 'benar-benar memutus sesi') : ''), S.err.agent ? 'bad' : 'ok'],
+    ['Telegram (agen)', S.err.agent ? '–' : (ag && ag.telegram_report ? 'aktif' : 'nonaktif'), ag ? ag.telegram_detail : '',
+      ag && ag.telegram_report ? 'ok' : 'warn'],
+    ['Analisis agen', S.err.agent ? '–' : (ag && ag.analysis ? (ag.analysis.startsWith('llm') ? 'LLM' : 'rule-based') : '…'),
+      ag && ag.analysis ? ag.analysis : '', ag && ag.analysis && ag.analysis.includes('PERINGATAN') ? 'warn' : 'ok'],
+  ];
+  $('#tiles').innerHTML = tiles.map(([k, v, s, c]) => `<div class="tile ${c}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+
+  // daftar skenario
+  $('#list').innerHTML = SK.map(sk => {
+    const st = S.scenarios[sk.name] || {}; const mode = st.mode || 'OFF';
+    const a = alertOf(sk.rule);
+    return `<div class="sk ${mode} ${RUN.current === sk.no ? 'running' : ''}">
+      <div class="sk-h"><b>${sk.no}. ${esc(sk.judul)} <small style="color:var(--muted);font-weight:400">${sk.name}</small></b>
+        <span><span class="pill ${mode}">${mode}</span> ${a ? `<span class="pill ${a.state}" title="${esc(sk.rule)}">${esc(sk.rule)}: ${a.state}</span>` : ''}</span></div>
+      <div class="an">${esc(sk.analogi)}</div>
+      <div class="row">
+        <button class="sm primary" data-run="${sk.no}" ${RUN.busy ? 'disabled' : ''}>Uji otomatis</button>
+        <span style="color:var(--muted);font-size:12px">manual:</span>
+        <button class="sm" data-act="on" data-n="${sk.no}" ${RUN.busy ? 'disabled' : ''}>ON</button>
+        <button class="sm" data-act="fix/on" data-n="${sk.no}" ${RUN.busy ? 'disabled' : ''}>FIX</button>
+        <button class="sm" data-act="off" data-n="${sk.no}" ${RUN.busy ? 'disabled' : ''}>OFF</button>
+      </div></div>`;
+  }).join('');
+
+  // alert
+  $('#alerts').innerHTML = al.length ? al.map(a => `<tr><td>${esc(a.name)}</td><td><span class="pill ${a.state}">${a.state}</span></td>
+      <td>${esc(a.scenario || '')}</td><td>${a.state === 'normal' ? '' : esc(a.summary || '')}${a.since && a.state !== 'normal' ? `<div style="color:var(--muted);font-size:12px">sejak ${clock(a.since)}</div>` : ''}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="empty">${esc(S.err.alerts || 'memuat…')}</td></tr>`;
+
+  // insiden
+  const inc = (S.incidents || []).slice(0, 12);
+  const mark = v => v === true ? '✓' : v === false ? '✗' : '–';
+  $('#incidents').innerHTML = inc.length ? inc.map(i => `<tr><td class="num">${clock(i.opened_at)}</td><td>${esc(i.alertname)}<div style="color:var(--muted);font-size:12px">${esc(i.diagnosis || '')}</div></td>
+      <td><span class="pill ${i.status === 'resolved' ? 'normal' : 'firing'}">${i.status === 'resolved' ? 'pulih' : 'terbuka'}</span></td>
+      <td>🔴 ${mark((i.reports || {}).firing)} · ✅ ${mark((i.reports || {}).resolved)}</td>
+      <td><button class="sm" data-report="${esc(i.id)}" data-status="${esc(i.status)}">Lihat resume</button></td></tr>`).join('')
+    : `<tr><td colspan="5" class="empty">${esc(S.err.incidents || 'Belum ada insiden.')}</td></tr>`;
+
+  $('#btn-all').disabled = RUN.busy; $('#btn-stop').disabled = !RUN.busy;
+}
+
+// ------------------------------------------------------------------ jalannya uji
+const RUN = { busy: false, abort: false, skip: false, current: null, results: [], log: [] };
+let view = null;   // { sk, steps: {key: {state, t, d}}, live, started }
+
+function log(text) {
+  RUN.log.unshift(`${new Date().toLocaleTimeString('id-ID', { hour12: false })}  ${text}`);
+  RUN.log = RUN.log.slice(0, 200); drawRun();
+}
+function setStep(key, state, t, d) { Object.assign(view.steps[key], { state, t: t ?? view.steps[key].t, d: d ?? view.steps[key].d }); drawRun(); }
+function drawRun() {
+  if (!view) return;
+  const sk = view.sk;
+  $('#run').innerHTML = `
+    <div class="run-h"><b>${sk.no}. ${esc(sk.judul)}</b><span style="color:var(--muted);font-size:12px">${sk.name} · alert utama ${esc(sk.rule)}</span></div>
+    <dl class="explain">
+      <dt>Analogi</dt><dd>${esc(sk.analogi)}</dd>
+      <dt>Gejala</dt><dd>${esc(sk.gejala)}</dd>
+      <dt>Alert</dt><dd>${esc(sk.alert)}</dd>
+      <dt>Perbaikan</dt><dd>${esc(sk.fix)}</dd>
+    </dl>
+    <ol class="steps">${STEPS.map(([k, label, hint], i) => {
+      const s = view.steps[k];
+      const icon = s.state === 'done' ? '✓' : s.state === 'fail' ? '!' : s.state === 'skip' ? '»' : i + 1;
+      const extra = k === 'normal' && s.state === 'active' ? ' <button class="sm" id="btn-skip">Lewati</button>' : '';
+      return `<li class="${s.state || ''}"><span class="ic">${icon}</span>
+        <span>${esc(label)}${extra}<div class="d">${esc(s.d || hint)}</div></span><span class="t">${s.t != null ? fmt(s.t) : ''}</span></li>`;
+    }).join('')}</ol>
+    <div class="live">${view.live || ''}</div>
+    <div class="log">${RUN.log.map(esc).join('<br>')}</div>`;
+  const b = $('#btn-skip'); if (b) b.onclick = () => { RUN.skip = true; };
+}
+
+class Stop extends Error {}
+async function waitUntil(check, timeoutS, stepKey, allowSkip = false) {
+  const t0 = Date.now(); RUN.skip = false;
+  while (true) {
+    if (RUN.abort) throw new Stop();
+    const el = (Date.now() - t0) / 1000;
+    if (allowSkip && RUN.skip) { setStep(stepKey, 'skip', el, 'dilewati'); return el; }
+    const r = check();
+    if (r.ok) { setStep(stepKey, 'done', el, r.text); return el; }
+    view.steps[stepKey].t = el; view.live = `<b>${fmt(el)}</b> · ${esc(r.text)} <span style="color:var(--muted)">(batas ${fmt(timeoutS)})</span>`;
+    drawRun();
+    if (el > timeoutS) { setStep(stepKey, 'fail', el, 'batas waktu terlewati'); return null; }
+    await sleep(1000);
+  }
+}
+
+async function runOne(sk) {
+  RUN.current = sk.no;
+  view = { sk, steps: Object.fromEntries(STEPS.map(([k]) => [k, { state: '' }])), live: '' };
+  const res = { no: sk.no, name: sk.name, rule: sk.rule, fire: null, pulih: null, r1: null, r2: null, note: '' };
+  log(`=== skenario ${sk.no}: ${sk.name}`);
+  await refresh();
+  if (S.err.alerts) throw new Error('status alert Grafana tidak terbaca: ' + S.err.alerts);
+
+  setStep('normal', 'active');
+  const okNormal = await waitUntil(() => {
+    const bad = (S.alerts || []).filter(a => a.state !== 'normal');
+    return { ok: !bad.length, text: bad.length ? 'menunggu: ' + bad.map(a => `${a.name}=${a.state}`).join(', ') : 'semua normal' };
+  }, 480, 'normal', true);
+  if (okNormal == null) log('lanjut walau masih ada alert aktif');
+
+  const known = new Set((S.incidents || []).map(i => i.id));
+  const mine = () => (S.incidents || []).find(i => !known.has(i.id) && i.alertname === sk.rule);
+
+  setStep('on', 'active');
+  if (sk.name === 'krs_war') await call('POST', '/admin/krs-war/reset');
+  const on = await call('POST', `/admin/scenario/${sk.name}/on`, Object.keys(sk.params).length ? sk.params : null);
+  setStep('on', 'done', 0, on.note || JSON.stringify(sk.params));
+  log(`ON ${JSON.stringify(sk.params)} ${on.note || ''}`);
+
+  setStep('fire', 'active');
+  res.fire = await waitUntil(() => {
+    const a = alertOf(sk.rule) || { state: '?' };
+    return { ok: a.state === 'firing', text: `${sk.rule} = ${a.state}${a.summary ? ' · ' + a.summary : ''}` };
+  }, sk.fire, 'fire');
+
+  if (res.fire != null) {
+    setStep('rep1', 'active');
+    await waitUntil(() => {
+      const i = mine();
+      return { ok: !!(i && (i.reports || {}).firing !== undefined), text: i ? (i.diagnosis || 'agen sedang mendiagnosis') : 'menunggu agen membuka insiden' };
+    }, 240, 'rep1');
+  } else { setStep('rep1', 'skip', null, 'alert tidak menyala'); res.note = 'alert tidak menyala'; }
+
+  setStep('fix', 'active');
+  const tFix = Date.now();
+  const fx = await call('POST', `/admin/scenario/${sk.name}/fix/on`, null, 300000);
+  setStep('fix', 'done', (Date.now() - tFix) / 1000, fx.note || '');
+  log(`FIX ${fx.note || ''}`);
+
+  if (res.fire != null) {
+    setStep('ok', 'active');
+    const el = await waitUntil(() => {
+      const a = alertOf(sk.rule) || { state: '?' };
+      return { ok: a.state === 'normal', text: `${sk.rule} = ${a.state}${a.summary ? ' · ' + a.summary : ''}` };
+    }, sk.resolve, 'ok');
+    if (el != null) {
+      res.pulih = (Date.now() - tFix) / 1000;
+      setStep('rep2', 'active');
+      await waitUntil(() => {
+        const i = mine();
+        return { ok: !!(i && i.status === 'resolved' && (i.reports || {}).resolved !== undefined),
+                 text: i ? `insiden ${i.status === 'resolved' ? 'pulih, menunggu resume' : 'masih terbuka (menunggu Grafana mengirim RESOLVED)'}` : 'insiden tidak ditemukan' };
+      }, 240, 'rep2');
+    } else { setStep('rep2', 'skip', null, 'alert belum pulih'); res.note = 'alert belum pulih saat batas waktu'; }
+  } else { setStep('ok', 'skip'); setStep('rep2', 'skip'); }
+
+  setStep('off', 'active');
+  await call('POST', `/admin/scenario/${sk.name}/off`);
+  setStep('off', 'done', 0);
+  await refresh();
+  const i = mine();
+  if (i) { res.r1 = (i.reports || {}).firing; res.r2 = (i.reports || {}).resolved; res.id = i.id; }
+  view.live = `Selesai: alert menyala <b>${fmt(res.fire)}</b> setelah ON, pulih <b>${fmt(res.pulih)}</b> setelah FIX.`;
+  log(`selesai: menyala ${fmt(res.fire)}, pulih ${fmt(res.pulih)}`);
+  return res;
+}
+
+async function runMany(list) {
+  if (RUN.busy) return;
+  RUN.busy = true; RUN.abort = false; render();
+  try {
+    for (const sk of list) {
+      try { RUN.results.push(await runOne(sk)); drawResults(); }
+      catch (e) {
+        if (e instanceof Stop) throw e;
+        log(`skenario ${sk.no} error: ${e.message}`); flash(e.message, true);
+        try { await call('POST', `/admin/scenario/${sk.name}/off`); } catch (_) {}
+        RUN.results.push({ no: sk.no, name: sk.name, rule: sk.rule, note: 'error: ' + e.message }); drawResults();
+      }
+    }
+    flash('Uji selesai');
+  } catch (e) {
+    if (e instanceof Stop) { log('dihentikan; semua skenario dimatikan'); try { await call('POST', '/admin/reset'); } catch (_) {} flash('Uji dihentikan'); }
+  } finally { RUN.busy = false; RUN.current = null; RUN.abort = false; render(); drawRun(); }
+}
+
+function drawResults() {
+  const mark = v => v === true ? 'terkirim' : v === false ? 'GAGAL' : '–';
+  $('#results').innerHTML = RUN.results.length ? RUN.results.map(r => `<tr><td>${r.no}</td><td>${esc(r.name)}</td><td>${esc(r.rule)}</td>
+    <td class="num">${fmt(r.fire)}</td><td class="num">${fmt(r.pulih)}</td><td>${mark(r.r1)}</td><td>${mark(r.r2)}</td><td>${esc(r.note || '')}</td></tr>`).join('')
+    : `<tr><td colspan="8" class="empty">Belum ada uji yang selesai.</td></tr>`;
+}
+
+// ------------------------------------------------------------------ resume dialog
+let dlgId = null;
+async function showReport(id, phase) {
+  dlgId = id; $('#dlg-title').textContent = id; $('#dlg-body').textContent = 'memuat…';
+  if (!$('#dlg').open) $('#dlg').showModal();
+  try { $('#dlg-body').textContent = await call('GET', `/admin/monitor/incidents/${encodeURIComponent(id)}/report?phase=${phase}`); }
+  catch (e) { $('#dlg-body').textContent = phase === 'resolved' ? 'Insiden belum pulih, jadi resume "saat pulih" belum ada.' : e.message; }
+}
+async function llmTest(id) {
+  $('#dlg-title').textContent = 'Uji analisis LLM' + (id ? ' — ' + id : ' — insiden terbaru');
+  $('#dlg-body').textContent = 'Claude sedang menganalisis snapshot… biasanya 10–30 detik.\nTidak ada pesan yang dikirim ke Telegram.';
+  if (!$('#dlg').open) $('#dlg').showModal();
+  const t0 = Date.now();
+  try {
+    const r = await call('POST', '/admin/monitor/llm-test' + (id ? '?incident=' + encodeURIComponent(id) : ''), null, 200000);
+    dlgId = r.incident;
+    if (!r.ok) { $('#dlg-body').textContent = `Analisis LLM gagal: ${r.error}\n\nSaat insiden sungguhan, agen otomatis memakai analisis rule-based.`; return; }
+    const u = r.llm || {};
+    $('#dlg-title').textContent = `Uji analisis LLM — ${r.incident}`;
+    $('#dlg-body').textContent =
+      `Model ${r.model} · ${u.seconds} dtk · input ${u.input_tokens} / output ${u.output_tokens} token · ` +
+      `pesan Telegram ${r.telegram_chars} karakter (maks 1800)\n` +
+      `PRATINJAU (tidak dikirim):\n${'─'.repeat(60)}\n${r.telegram_preview}`;
+  } catch (e) {
+    $('#dlg-body').textContent = `Gagal setelah ${Math.round((Date.now() - t0) / 1000)} dtk: ${e.message}`;
+  }
+}
+$('#btn-llm').onclick = () => llmTest(null);
+$('#dlg-llm').onclick = () => llmTest(dlgId);
+$('#dlg-close').onclick = () => $('#dlg').close();
+$('#dlg-firing').onclick = () => showReport(dlgId, 'firing');
+$('#dlg-resolved').onclick = () => showReport(dlgId, 'resolved');
+
+// ------------------------------------------------------------------ tombol
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.run) { runMany([SK.find(s => s.no === +b.dataset.run)]); return; }
+  if (b.dataset.report) { showReport(b.dataset.report, b.dataset.status === 'resolved' ? 'resolved' : 'firing'); return; }
+  if (b.dataset.act) {
+    const sk = SK.find(s => s.no === +b.dataset.n);
+    b.disabled = true;
+    try {
+      const body = b.dataset.act === 'on' && Object.keys(sk.params).length ? sk.params : null;
+      const r = await call('POST', `/admin/scenario/${sk.name}/${b.dataset.act}`, body, 300000);
+      flash(`${sk.name}: ${r.mode}${r.note ? ' · ' + r.note : ''}`);
+    } catch (e) { flash(e.message, true); }
+    finally { b.disabled = false; refresh(); }
+  }
+});
+$('#btn-all').onclick = () => {
+  if (confirm('Menjalankan 7 skenario berurutan (±45–50 menit). Grup Telegram akan menerima ±28 pesan. Lanjutkan?')) runMany(SK);
+};
+$('#btn-stop').onclick = () => { RUN.abort = true; flash('Menghentikan…'); };
+$('#btn-csv').onclick = async () => {
+  const rows = [['no', 'skenario', 'alert', 'menyala', 'pulih', 'resume_firing', 'resume_pulih', 'catatan'],
+    ...RUN.results.map(r => [r.no, r.name, r.rule, fmt(r.fire), fmt(r.pulih), r.r1, r.r2, r.note || ''])];
+  const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  try { await navigator.clipboard.writeText(csv); flash('CSV disalin'); } catch (_) { flash('Gagal menyalin CSV', true); }
+};
+window.addEventListener('beforeunload', e => { if (RUN.busy) { e.preventDefault(); e.returnValue = ''; } });
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

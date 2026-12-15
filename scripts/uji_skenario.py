@@ -203,7 +203,7 @@ def run_one(sk: Skenario, args, seen_other: set) -> dict:
 
     res["menyala"] = wait_for(f"{sk.rule} FIRING", rule_is("firing"), sk.fire_timeout)
     if res["menyala"] is not None:
-        wait_for("agen mengirim resume insiden (🔴)", agent_reported("firing"), 90)
+        wait_for("agen mengirim resume insiden (🔴)", agent_reported("firing"), 240)  # analisis LLM bisa butuh puluhan detik
     else:
         res["catatan"] = "alert tidak menyala"
 
@@ -215,7 +215,7 @@ def run_one(sk: Skenario, args, seen_other: set) -> dict:
         el = wait_for(f"{sk.rule} kembali normal", rule_is("normal"), sk.resolve_timeout)
         res["pulih"] = None if el is None else time.time() - t_fix
         if el is not None:
-            wait_for("agen mengirim resume PULIH (✅)", agent_reported("resolved"), 90)
+            wait_for("agen mengirim resume PULIH (✅)", agent_reported("resolved"), 240)
         else:
             res["catatan"] = "alert belum pulih saat batas waktu"
 

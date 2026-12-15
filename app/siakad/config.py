@@ -16,6 +16,11 @@ class Settings:
     token_ttl_s: int = int(os.getenv("TOKEN_TTL_S", "86400"))
     # password semua akun hasil seed (db/seed/seed.sql)
     seed_password: str = os.getenv("SEED_PASSWORD", "password123")
+    # halaman /uji membaca status alert Grafana & insiden agen lewat aplikasi (network compose)
+    grafana_url: str = os.getenv("GRAFANA_URL", "http://grafana:3000")
+    grafana_user: str = os.getenv("GRAFANA_USER", "admin")
+    grafana_password: str = os.getenv("GRAFANA_PASSWORD", "admin")
+    agent_url: str = os.getenv("AGENT_URL", "http://agent:8080")
 
 
 settings = Settings()

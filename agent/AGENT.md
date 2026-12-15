@@ -146,9 +146,33 @@ curl localhost:8080/incidents/<id>/report                        # Markdown leng
 curl -X POST localhost:8080/incidents/<id>/report/send           # kirim ulang ke grup
 ```
 
-Pesan dikirim sebagai teks polos (karakter di query SQL tidak merusak format) dan dipotong pada 4.096 karakter (batas Telegram).
+Pesan dikirim sebagai teks polos (karakter di query SQL tidak merusak format), maksimal 1.800 karakter: bila lebih, jumlah bukti/rekomendasi dan panjang tiap butir dikurangi bertahap.
 Gagal kirim (token salah, bot dikeluarkan dari grup, jaringan) hanya dicatat di log dan di `reports.<fase>.telegram.detail`;
 insiden, diagnosis, dan tindakan tetap berjalan. Token tidak pernah ditulis ke log. Matikan sementara dengan `AGENT_REPORT_TELEGRAM=false`.
+
+## Analisis oleh LLM (Claude)
+
+Setelah diagnosis aturan dan tindakan selesai, agen mengirim alert + snapshot (diringkas, maks 25 baris per bagian)
++ hasil aturan + tindakan ke Claude (`claude-opus-5-5`). Claude menjawab dalam JSON: judul, akar masalah, keyakinan, bukti,
+rekomendasi, dan penilaian tindakan. Isian itu menggantikan teks diagnosis di resume; hasil aturan disimpan di
+`diagnosis.rule_based` dan tampil sebagai pembanding di laporan Markdown.
+
+| Variabel | Bawaan | Arti |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | kosong | kunci Claude API; jangan di-commit |
+| `AGENT_ANALYSIS` | `auto` | `auto` = LLM bila kunci ada; `llm` = selalu coba LLM; `rule` = tanpa LLM |
+| `AGENT_LLM_MODEL` | `claude-opus-5-5` | model |
+| `AGENT_LLM_EFFORT` | `medium` | kedalaman berpikir (`low`/`medium`/`high`) |
+| `AGENT_LLM_TIMEOUT_S` | `60` | batas waktu per percobaan (SDK mengulang otomatis 2x) |
+
+Aturan keamanan:
+- LLM **tidak diberi alat** dan tidak bisa memicu cancel/terminate. Tindakan tetap dari aturan + policy.
+- Bila LLM gagal (kunci kosong/salah, jaringan, timeout, penolakan, JSON rusak), resume memakai diagnosis aturan dan menyebut
+  `analisis: rule-based (LLM gagal: ...)`.
+- Kunci dibaca SDK dari environment dan tidak pernah ditulis ke log. Tes memblokir panggilan API sungguhan.
+- Teks query (bisa berisi nilai seperti NIM) ikut terkirim ke Claude API. Untuk data dummy ini aman; di produksi perlu persetujuan.
+
+Satu analisis: ±10–20 detik, ±18 ribu token masuk dan ±1,5 ribu keluar (±$0,1 dengan `claude-opus-5-5`).
 
 ## Tes otomatis
 

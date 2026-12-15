@@ -17,6 +17,16 @@ from .config import Settings, settings
 MAX_FINDINGS_TG = 5
 MAX_RECS_TG = 3
 MAX_ACTIONS_TG = 5
+# batas panjang pesan Telegram yang kita inginkan (batas Telegram sendiri 4096); laporan lengkap ada di Markdown
+MAX_TG_CHARS = 1800
+# bila pesan masih kepanjangan, coba versi yang makin ringkas: jumlah bukti/rekomendasi/tindakan, panjang tiap butir, penilaian
+_SHRINK_STEPS = [
+    dict(nf=MAX_FINDINGS_TG, nr=MAX_RECS_TG, na=MAX_ACTIONS_TG, cut=None, assess=True),
+    dict(nf=4, nr=3, na=3, cut=200, assess=True),
+    dict(nf=3, nr=2, na=3, cut=150, assess=True),
+    dict(nf=3, nr=2, na=2, cut=110, assess=False),
+    dict(nf=2, nr=2, na=1, cut=90, assess=False),
+]
 
 _ACTION_STATUS = {
     "dry_run": "direncanakan (dry-run)",
@@ -100,6 +110,15 @@ def _values(inc: dict) -> str:
     return ", ".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in vals.items())
 
 
+def _engine(diag: dict) -> str:
+    """Siapa yang menulis analisis: LLM atau aturan (dengan alasan bila LLM gagal)."""
+    if diag.get("engine") == "llm":
+        return f"LLM ({diag.get('model')})"
+    if diag.get("llm_error"):
+        return f"rule-based (LLM gagal: {diag['llm_error'][:80]})"
+    return "rule-based"
+
+
 def _link(inc: dict, cfg: Settings) -> str:
     return f"{cfg.public_url.rstrip('/')}/incidents/{inc['id']}/report"
 
@@ -107,11 +126,30 @@ def _link(inc: dict, cfg: Settings) -> str:
 # --------------------------------------------------------------------------- Telegram
 def telegram_text(inc: dict, phase: str, cfg: Settings = settings) -> str:
     if phase == "resolved":
-        return _telegram_resolved(inc, cfg)
-    return _telegram_firing(inc, cfg)
+        return _fit(_telegram_resolved(inc, cfg))
+    for step in _SHRINK_STEPS:
+        text = _telegram_firing(inc, cfg, **step)
+        if len(text) <= MAX_TG_CHARS:
+            return text
+    return _fit(text)
 
 
-def _telegram_firing(inc: dict, cfg: Settings) -> str:
+def _cut(text: str, n: int | None) -> str:
+    text = str(text)
+    return text if n is None or len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def _fit(text: str, limit: int = MAX_TG_CHARS) -> str:
+    """Pengaman terakhir: potong bagian tengah, pertahankan 2 baris terakhir (tautan laporan lengkap & ID)."""
+    if len(text) <= limit:
+        return text
+    lines = text.split("\n")
+    tail = "\n".join(["…(dipotong, lihat laporan lengkap)", ""] + lines[-2:])
+    return text[: max(0, limit - len(tail) - 1)].rstrip() + "\n" + tail
+
+
+def _telegram_firing(inc: dict, cfg: Settings, nf: int = MAX_FINDINGS_TG, nr: int = MAX_RECS_TG,
+                     na: int = MAX_ACTIONS_TG, cut: int | None = None, assess: bool = True) -> str:
     diag = inc.get("diagnosis") or {}
     lines = [
         f"🔴 RESUME INSIDEN — {inc['alertname']} ({inc.get('severity')})",
@@ -123,25 +161,27 @@ def _telegram_firing(inc: dict, cfg: Settings) -> str:
     if _values(inc):
         lines.append(f"Nilai saat alert: {_values(inc)}")
 
-    lines += ["", f"AKAR MASALAH (keyakinan {diag.get('confidence', '-')})", diag.get("title", "diagnosis belum tersedia")]
+    lines += ["", f"AKAR MASALAH (keyakinan {diag.get('confidence', '-')}) — analisis: {_engine(diag)}", diag.get("title", "diagnosis belum tersedia")]
     if diag.get("cause"):
-        lines.append(diag["cause"])
+        lines.append(_cut(diag["cause"], cut and cut * 2))
 
     findings = diag.get("findings") or []
     if findings:
-        lines += ["", "BUKTI"] + [f"• {f}" for f in findings[:MAX_FINDINGS_TG]]
-        if len(findings) > MAX_FINDINGS_TG:
-            lines.append(f"• … {len(findings) - MAX_FINDINGS_TG} bukti lain di laporan lengkap")
+        lines += ["", "BUKTI"] + [f"• {_cut(f, cut)}" for f in findings[:nf]]
+        if len(findings) > nf:
+            lines.append(f"• … {len(findings) - nf} bukti lain di laporan lengkap")
 
     lines += ["", _action_header(inc)]
     acts = _action_lines(inc)
-    lines += [f"• {a}" for a in acts[:MAX_ACTIONS_TG]]
-    if len(acts) > MAX_ACTIONS_TG:
-        lines.append(f"• … {len(acts) - MAX_ACTIONS_TG} tindakan lain di laporan lengkap")
+    lines += [f"• {_cut(a, cut)}" for a in acts[:na]]
+    if len(acts) > na:
+        lines.append(f"• … {len(acts) - na} tindakan lain di laporan lengkap")
+    if assess and diag.get("action_assessment"):
+        lines.append(f"Penilaian: {_cut(diag['action_assessment'], cut)}")
 
     recs = diag.get("recommendations") or []
     if recs:
-        lines += ["", "REKOMENDASI"] + [f"{i}. {r}" for i, r in enumerate(recs[:MAX_RECS_TG], 1)]
+        lines += ["", "REKOMENDASI"] + [f"{i}. {_cut(r, cut and cut + 40)}" for i, r in enumerate(recs[:nr], 1)]
 
     m = metrics((inc.get("snapshots") or {}).get("firing"))
     if m:
@@ -209,6 +249,7 @@ def markdown(inc: dict, phase: str, cfg: Settings = settings) -> str:
     if _values(inc):
         md.append(f"| Nilai saat alert | {_values(inc)} |")
 
+    md.append(f"| Analisis oleh | {_engine(diag)} |")
     md += ["", "## Akar masalah", "", f"**{diag.get('title', 'diagnosis belum tersedia')}** (keyakinan {diag.get('confidence', '-')})", ""]
     if diag.get("cause"):
         md += [diag["cause"], ""]
@@ -225,6 +266,8 @@ def markdown(inc: dict, phase: str, cfg: Settings = settings) -> str:
             for a in acts
         ]
         md.append("")
+    if diag.get("action_assessment"):
+        md += [f"**Penilaian tindakan:** {diag['action_assessment']}", ""]
 
     if diag.get("recommendations"):
         md += ["## Rekomendasi", ""] + [f"{i}. {r}" for i, r in enumerate(diag["recommendations"], 1)] + [""]
@@ -236,6 +279,16 @@ def markdown(inc: dict, phase: str, cfg: Settings = settings) -> str:
         if m:
             md += ["## Kondisi database saat alert", "", "| Metrik | Nilai |", "|---|---|"]
             md += [f"| {k} | {v} |" for k, v in m.items()] + [""]
+
+    rb = diag.get("rule_based")
+    if rb:
+        md += ["## Pembanding: pemeriksaan rule-based", "", f"**{rb.get('title')}** (keyakinan {rb.get('confidence')})", ""]
+        if rb.get("cause"):
+            md += [rb["cause"], ""]
+        md += [f"- {f}" for f in rb.get("findings") or []] + [""]
+    llm = diag.get("llm")
+    if llm:
+        md += [f"_LLM: {llm.get('seconds')} dtk, input {llm.get('input_tokens')} / output {llm.get('output_tokens')} token._", ""]
 
     snap = (inc.get("snapshots") or {}).get("firing") or {}
     top = snap.get("top_queries_mean") or []

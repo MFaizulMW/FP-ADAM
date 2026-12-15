@@ -147,6 +147,47 @@ def test_error_telegram_tidak_membocorkan_token(monkeypatch):
     assert out == {"sent": False, "detail": "HTTP 401 dari Telegram: Unauthorized"} and "SECRET" not in out["detail"]
 
 
+def test_timeout_telegram_diulang_lalu_berhasil(monkeypatch):
+    calls, sleeps = [], []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise TimeoutError("The read operation timed out")
+        return Resp(b'{"ok": true, "result": {"message_id": 7}}')
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(notify.time, "sleep", sleeps.append)
+    out = REAL_SEND("halo", Settings(telegram_bot_token="1:a", telegram_chat_id="-1"))
+    assert out == {"sent": True, "detail": "terkirim (message_id 7) pada percobaan ke-3"} and sleeps == [3.0, 3.0]
+
+
+def test_429_menunggu_retry_after_dan_401_tidak_diulang(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(notify.time, "sleep", sleeps.append)
+
+    def too_many(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {},
+                                     io.BytesIO(b'{"description": "Too Many Requests: retry after 5", "parameters": {"retry_after": 5}}'))
+
+    monkeypatch.setattr("urllib.request.urlopen", too_many)
+    out = REAL_SEND("halo", Settings(telegram_bot_token="1:a", telegram_chat_id="-1"))
+    assert out["sent"] is False and "429" in out["detail"] and sleeps == [5.0, 5.0]
+
+    sleeps.clear()
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: (_ for _ in ()).throw(
+        urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"description": "bot was kicked"}'))))
+    out = REAL_SEND("halo", Settings(telegram_bot_token="1:a", telegram_chat_id="-1"))
+    assert out == {"sent": False, "detail": "HTTP 403 dari Telegram: bot was kicked"} and sleeps == []
+
+
 # --------------------------------------------------------------------------- di alur webhook
 FAKE_SNAP = {"ok": True, "error": None, "section_errors": {}, "duration_s": 0.1,
              "database": [{"max_connections": 100, "client_connections": 21, "deadlocks": 0, "temp_bytes": 0, "cache_hit_pct": 99.1}],

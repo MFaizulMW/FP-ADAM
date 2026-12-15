@@ -10,6 +10,7 @@ from typing import Callable
 
 from . import actions as actionsmod
 from . import diagnosis as diagmod
+from . import llm as llmmod
 from . import notify
 from . import report as reportmod
 from . import snapshot as snapmod
@@ -99,12 +100,35 @@ async def _handle_firing(inc: dict, snap: dict, store: IncidentStore, execute: C
         for line in diagmod.render(diag):
             log.info("  %s", line)
         proposals = diag["proposed_actions"]
+        results: list[dict] = []
         if not proposals:
             log.info("  TINDAKAN: tidak ada yang diusulkan")
-            return
-        results = await asyncio.to_thread(execute, proposals, cfg.dry_run, cfg, acted)
-        store.set_actions(inc, results, cfg.dry_run)
-        for line in actionsmod.render(results, cfg.dry_run):
-            log.info(line)
+        else:
+            results = await asyncio.to_thread(execute, proposals, cfg.dry_run, cfg, acted)
+            store.set_actions(inc, results, cfg.dry_run)
+            for line in actionsmod.render(results, cfg.dry_run):
+                log.info(line)
     except Exception:
         log.exception("diagnosis/tindakan gagal untuk insiden %s", inc["id"])
+        return
+    # Tindakan sudah jalan dulu (cepat); analisis LLM menyusul dan hanya mengganti isi analisis di laporan.
+    if cfg.use_llm:
+        await _llm_analysis(inc, snap, diag, results, store, cfg)
+
+
+async def _llm_analysis(inc: dict, snap: dict, diag: dict, results: list[dict], store: IncidentStore, cfg: Settings):
+    analyze = llmmod.analyze  # dicari saat dipanggil, supaya tes bisa menggantinya
+    try:
+        new = await asyncio.to_thread(analyze, inc, snap, diag, results, cfg)
+    except llmmod.LLMError as e:
+        log.warning("  ANALISIS LLM gagal (%s) -> memakai diagnosis rule-based", e)
+        store.set_diagnosis(inc, {**diag, "engine": "rule", "llm_error": str(e)})
+        return
+    except Exception as e:
+        log.exception("  ANALISIS LLM error tak terduga -> memakai diagnosis rule-based")
+        store.set_diagnosis(inc, {**diag, "engine": "rule", "llm_error": f"{type(e).__name__}"})
+        return
+    store.set_diagnosis(inc, new)
+    u = new.get("llm") or {}
+    log.info("  ANALISIS LLM (%s, %s dtk, input %s / output %s): %s [keyakinan %s]",
+             new.get("model"), u.get("seconds"), u.get("input_tokens"), u.get("output_tokens"), new["title"], new["confidence"])

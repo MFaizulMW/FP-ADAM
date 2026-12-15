@@ -11,7 +11,7 @@ from psycopg_pool import PoolTimeout
 
 from . import metrics
 from .db import db
-from .routers import admin, api
+from .routers import admin, api, monitor
 from .scenarios import manager
 from .services import DomainError
 
@@ -44,6 +44,7 @@ app = FastAPI(
 )
 app.include_router(api.router)
 app.include_router(admin.router)
+app.include_router(monitor.router)
 
 
 @app.middleware("http")
@@ -109,6 +110,11 @@ async def root():
 @app.get("/panel", include_in_schema=False)
 async def panel():
     return FileResponse(STATIC / "panel.html")
+
+
+@app.get("/uji", include_in_schema=False)
+async def uji():
+    return FileResponse(STATIC / "uji.html")
 
 
 @app.get("/health", tags=["ops"])

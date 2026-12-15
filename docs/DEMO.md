@@ -108,7 +108,12 @@ Jadi Telegram masuk ±(`for` + 20 s) setelah kondisi melewati ambang. Resume age
 Rule lain: **PostgresExporterDown**, **PostgresUnreachable**, **CacheHitLow** (`scenario=umum`).
 Uji cepat ketersediaan: `docker compose stop postgres-exporter`, tunggu ±1,5 mnt, lalu `docker compose start postgres-exporter`.
 
-### Menjalankan semua skenario otomatis
+### Uji lewat browser (paling mudah)
+Buka `http://localhost:8000/uji`. Klik **Uji otomatis** pada satu skenario, atau **Uji semua (1–7)**. Halaman menampilkan
+langkah yang sedang berjalan, status 11 alert Grafana, insiden agen (tombol **Lihat resume**), dan tabel hasil (**Salin CSV**).
+Jangan tutup tab selama uji berjalan; **Hentikan & matikan semua** mematikan seluruh skenario.
+
+### Menjalankan semua skenario otomatis (terminal)
 ```bash
 python scripts/uji_skenario.py                    # 7 skenario berurutan, ±40–50 menit
 python scripts/uji_skenario.py --skenario 1,3,6   # sebagian saja

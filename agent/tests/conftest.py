@@ -15,3 +15,18 @@ def no_real_telegram(monkeypatch):
 
     monkeypatch.setattr(notify, "send_telegram", fake_send)
     return sent
+
+
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch):
+    """Tidak ada tes yang boleh memanggil Claude API sungguhan (biaya + butuh internet), walau kunci terisi.
+    Tes yang butuh LLM memberi client palsu sendiri."""
+    from siakad_agent import llm
+
+    def blocked(cfg):
+        raise RuntimeError("panggilan LLM sungguhan diblokir di tes")
+
+    monkeypatch.setattr(llm, "make_client", blocked)
+    # tes lama menguji jalur rule-based; tes LLM menyalakan mode llm sendiri
+    from siakad_agent.config import settings
+    monkeypatch.setattr(settings, "analysis_mode", "rule")

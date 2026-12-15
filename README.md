@@ -66,7 +66,7 @@ Sebuah aplikasi transaksi mulai lambat dan sebagian request timeout. Repo ini me
 | `node-exporter` | Prometheus node_exporter | – | CPU, memori, disk host Docker |
 | `prometheus` | Prometheus 3 | 127.0.0.1:9090 | penyimpanan time series |
 | `grafana` | Grafana 12 | 127.0.0.1:3000 | dashboard, alert rule, contact point Telegram dan webhook agen |
-| `agent` | Python FastAPI | 127.0.0.1:8080 | penerima alert: diagnosis, tindakan aman, resume report |
+| `agent` | Python FastAPI + Claude API | 127.0.0.1:8080 | penerima alert: diagnosis aturan + analisis LLM, tindakan aman, resume report |
 
 Setiap komponen login ke database dengan role sendiri: `siakad` untuk aplikasi, `monitor` (pg_monitor) untuk exporter,
 dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
@@ -91,8 +91,9 @@ dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
 │       ├── scenarios.py        ScenarioManager: 7 skenario, worker beban latar, status DB
 │       ├── routers/api.py      endpoint SIAKAD (/api)
 │       ├── routers/admin.py    saklar skenario, reset, data uji JMeter (/admin)
+│       ├── routers/monitor.py  jembatan status alert Grafana & insiden agen untuk halaman /uji
 │       ├── metrics.py          metrik Prometheus aplikasi
-│       └── static/panel.html   panel demo
+│       └── static/            panel.html (panel skenario), uji.html (uji interaktif)
 ├── monitoring/
 │   ├── prometheus/             konfigurasi scrape
 │   ├── postgres-exporter/      queries.yaml (metrik kustom)
@@ -108,6 +109,7 @@ dan `agent` (pg_monitor + pg_signal_backend) untuk agen.
 │   │   ├── main.py             endpoint /webhook, /incidents, /health
 │   │   ├── alerts.py           parsing payload Grafana
 │   │   ├── processor.py        alur insiden: dedupe → snapshot → diagnosis → tindakan → resume
+│   │   ├── llm.py              analisis insiden oleh Claude (opsional, fallback ke aturan)
 │   │   ├── snapshot.py         pengambilan kondisi database
 │   │   ├── diagnosis.py        10 kategori diagnosis berbasis aturan
 │   │   ├── plans.py            pembacaan rencana EXPLAIN
@@ -137,6 +139,7 @@ Volume database yang dibuat sebelum role agen ada perlu menjalankan sekali:
 
 | Alamat | Isi |
 |---|---|
+| http://localhost:8000/uji | **uji skenario interaktif**: satu klik menjalankan ON → alert → resume agen → FIX → pulih, dengan status alert & insiden live |
 | http://localhost:8000/panel | panel skenario: tombol ON / FIX / OFF + kondisi DB live |
 | http://localhost:8000/docs | Swagger aplikasi |
 | http://localhost:3000 | Grafana (`GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` dari `.env`) |

@@ -110,8 +110,16 @@ Dengan 100/300/500 user di plan ini, angka *before* akan lebih parah.
 Sudah diperiksa: semua `.jmx` adalah XML valid dengan struktur `hashTree` yang benar, dan `run.py` diuji
 (unduh data, validasi prasyarat, penyusunan perintah, ringkasan hasil) terhadap server tiruan.
 
-**Belum dijalankan:** plan belum diuji di JMeter 5.x nyata terhadap stack SIAKAD (lingkungan pembuatan tidak punya
-JMeter 5 maupun database). Lakukan smoke test dulu sebelum run penuh:
+**Smoke test di JMeter 5.6.3 (Java 21) terhadap stack SIAKAD nyata, 15-12-2026:** keempat plan jalan tanpa error.
+
+| Plan | Mode | Beban | Request | Error |
+|---|---|---|---|---|
+| baseline | off | 2 user, 20 s | 164 | 0% |
+| s1 | off | 4 user, 20 s | 158 | 0% |
+| s2 | off | 4 user, 20 s | 11 | 0% |
+| s3 | off | 4 user, 20 s | 308 | 0% |
+
+Perintah smoke test (ulangi bila plan diubah):
 
 ```bash
 python run.py run baseline -D USERS=2 -D DURATION=20 -D RAMP=2

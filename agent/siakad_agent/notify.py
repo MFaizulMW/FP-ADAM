@@ -5,6 +5,7 @@ Sengaja tanpa dependensi tambahan (urllib) dan tidak pernah melempar exception: 
 hanya dicatat, insiden & tindakan agen tetap jalan.
 """
 import json
+import time
 import logging
 import urllib.error
 import urllib.request
@@ -15,6 +16,10 @@ log = logging.getLogger("agent.notify")
 
 TELEGRAM_LIMIT = 4096  # batas panjang satu pesan Telegram
 _PLACEHOLDERS = ("", "belum-diisi", "ganti-dengan-token-bot-telegram", "ganti-dengan-chat-id-grup")
+
+# timeout baca dari Telegram (mis. saat jaringan lambat) atau 429 diulang; error konfigurasi (400/401/403) tidak
+ATTEMPTS = 3
+RETRY_DELAY_S = 3.0
 
 
 def telegram_status(cfg: Settings = settings) -> tuple[bool, str]:
@@ -48,21 +53,33 @@ def send_telegram(text: str, cfg: Settings = settings) -> dict:
         # teks polos (sama dengan contact point Grafana): karakter seperti _ * > di query tidak merusak pesan
         "disable_web_page_preview": True,
     }).encode()
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=cfg.telegram_timeout_s) as resp:
-            data = json.loads(resp.read().decode() or "{}")
-        if data.get("ok"):
-            return {"sent": True, "detail": f"terkirim (message_id {data.get('result', {}).get('message_id')})"}
-        return {"sent": False, "detail": f"ditolak Telegram: {data.get('description', data)}"}
-    except urllib.error.HTTPError as e:  # 400 chat not found, 401 token salah, 403 bot dikeluarkan dari grup, ...
+    detail = ""
+    for attempt in range(1, ATTEMPTS + 1):
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        wait = RETRY_DELAY_S
         try:
-            desc = json.loads(e.read().decode()).get("description", "")
-        except Exception:  # noqa: BLE001
-            desc = ""
-        detail = f"HTTP {e.code} dari Telegram: {desc or e.reason}"
-    except Exception as e:  # noqa: BLE001 — jaringan, timeout, DNS
-        detail = f"gagal menghubungi Telegram: {type(e).__name__}: {e}"
+            with urllib.request.urlopen(req, timeout=cfg.telegram_timeout_s) as resp:
+                data = json.loads(resp.read().decode() or "{}")
+            if data.get("ok"):
+                return {"sent": True, "detail": f"terkirim (message_id {data.get('result', {}).get('message_id')})"
+                        + (f" pada percobaan ke-{attempt}" if attempt > 1 else "")}
+            return {"sent": False, "detail": f"ditolak Telegram: {data.get('description', data)}"}
+        except urllib.error.HTTPError as e:  # 400 chat not found, 401 token salah, 403 bot dikeluarkan dari grup, ...
+            try:
+                payload = json.loads(e.read().decode())
+            except Exception:  # noqa: BLE001
+                payload = {}
+            detail = f"HTTP {e.code} dari Telegram: {payload.get('description') or e.reason}"
+            if e.code != 429:          # kesalahan konfigurasi: mengulang tidak akan membantu
+                break
+            # terlalu banyak pesan (banyak alert bersamaan): Telegram memberi tahu berapa detik harus menunggu
+            wait = min(float((payload.get("parameters") or {}).get("retry_after", RETRY_DELAY_S)), 30.0)
+        except Exception as e:  # noqa: BLE001 — jaringan, timeout, DNS: biasanya sementara
+            detail = f"gagal menghubungi Telegram: {type(e).__name__}: {e}"
+        if attempt < ATTEMPTS:
+            log.info("kirim Telegram gagal (percobaan %d/%d), ulang dalam %.0f dtk: %s", attempt, ATTEMPTS, wait,
+                     detail.replace(cfg.telegram_bot_token.strip(), "<token>"))
+            time.sleep(wait)
     # jangan pernah menulis token ke log
     detail = detail.replace(cfg.telegram_bot_token.strip(), "<token>")
     log.warning("resume report tidak terkirim: %s", detail)
